@@ -38,6 +38,38 @@ const lakePath = path([M.lake], true);
 const piers = M.areas.filter(a => a.k === 'pier');
 const pierFill = path(piers.filter(a => !a.line).map(a => a.p), true);
 const pierLine = path(piers.filter(a => a.line).map(a => a.p), false);
+// ---------- nouvelle Place du Marché (d'après le plan du projet VWA « D'Amour et d'eau fraîche ») + travaux en cours ----------
+const MARCHE = M.marche && (() => {
+  const p = M.marche, n = p.length, cx = p.reduce((a, q) => a + q[0], 0) / n, cy = p.reduce((a, q) => a + q[1], 0) / n;
+  let sxx = 0, syy = 0, sxy = 0; for (const [x, y] of p) { sxx += (x - cx) ** 2; syy += (y - cy) ** 2; sxy += (x - cx) * (y - cy); }
+  let a = 0.5 * Math.atan2(2 * sxy, sxx - syy), u = [Math.cos(a), Math.sin(a)]; if (u[1] > 0) u = [-u[0], -u[1]]; // u : vers le nord (loin du lac)
+  const v = [-u[1], u[0]]; // v : vers l'est
+  const pr = ([x, y]) => [(x - cx) * u[0] + (y - cy) * u[1], (x - cx) * v[0] + (y - cy) * v[1]];
+  const us = p.map(q => pr(q)[0]), vs = p.map(q => pr(q)[1]), U0 = Math.min(...us), U1 = Math.max(...us), V0 = Math.min(...vs), V1 = Math.max(...vs);
+  // l'ancien parking disparaît : allées de service et surfaces de stationnement dans la place
+  const inM = q => inPoly(q[0], q[1], p);
+  M.roads = M.roads.filter(r => !(r.p.filter(i => inM(PTS[i])).length > r.p.length / 2 && !r.n?.startsWith?.('Rue') && !r.n?.startsWith?.('Quai')));
+  M.areas = M.areas.filter(a => !(a.k === 'parking' && inM(a.p[0])));
+  const at = (s, t) => [cx + u[0] * s + v[0] * t, cy + u[1] * s + v[1] * t], R = rng(4242), trees = [], works = [], engins = [];
+  const plant = (x, y, r) => { if (inPoly(x, y, p)) trees.push([x, y, r]); };
+  for (let s = U0 + 14; s < U1 - 22; s += 8) { plant(...at(s, V0 + 3), 3.2); plant(...at(s + 4, V1 - 3), 3); plant(...at(s, V1 - 8.5), 2.8); } // rangée ouest, double rangée est
+  for (let k = 0; k < 14; k++) { const s = U1 - 4 - R() * 16, t = V0 + 6 + R() * (V1 - V0 - 12); if (Math.abs(t - (V0 + V1) / 2) > 5 || s < U1 - 14) plant(...at(s, t), 2.6 + R() * 1.2); } // bosquet nord
+  const rect = (x, y, w, d, ang) => { const c = Math.cos(ang), s = Math.sin(ang); return [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([a, b]) => [x + a * c - b * s, y + a * s + b * c]); };
+  const ang = Math.atan2(u[1], u[0]);
+  for (const [s, t, w, d, e] of [[U0 + 30, V0 + 18, 10, 7, 'pelle'], [(U0 + U1) / 2, V1 - 20, 8, 6, 'rouleau'], [U1 - 30, V0 + 25, 9, 6, 'camion']]) {
+    const [x, y] = at(s, t); works.push(rect(x, y, w, d, ang)); engins.push({ x, y, a: ang, k: e }); }
+  // sur les rues autour : une voie mangée par le chantier, avec son engin
+  let nroad = 0;
+  for (const r of M.roads) if (r.car && !r.br && !r.tu) for (let i = 1; i < r.p.length && nroad < 4; i++) {
+    const [ax, ay] = PTS[r.p[i - 1]], [bx, by] = PTS[r.p[i]], mx = (ax + bx) / 2, my = (ay + by) / 2, L = Math.hypot(bx - ax, by - ay);
+    const d = Math.hypot(mx - cx, my - cy); if (L < 14 || d > 95 || inPoly(mx, my, p) || R() < 0.5) continue;
+    const ra = Math.atan2(by - ay, bx - ax), ox = -Math.sin(ra) * r.w / 4, oy = Math.cos(ra) * r.w / 4;
+    if (works.some(w => Math.hypot(w[0][0] - mx, w[0][1] - my) < 40)) continue;
+    works.push(rect(mx + ox, my + oy, 9, r.w / 2, ra)); engins.push({ x: mx + ox, y: my + oy, a: ra, k: ['pelle', 'camion', 'rouleau'][nroad % 3] }); nroad++;
+  }
+  M.trees.push(...trees); M.chantiers = [...(M.chantiers || []), ...works];
+  return { p, path: path([p], true), at, U0, U1, V0, V1, u, v, engins };
+})();
 const buildPath = path(M.buildings.map(b => b.p), true);
 const trunks = new Path2D(); for (const [x, y] of M.trees) { trunks.moveTo(x + 0.5, y); trunks.arc(x, y, 0.5, 0, 7); }
 const carRoads = M.roads.filter(r => r.car);
@@ -103,10 +135,21 @@ function paintRelief(g) {
   for (const t of reliefTiles) if (t.im.complete && t.im.naturalWidth) g.drawImage(t.im, t.x0, t.y0, t.x1 - t.x0, t.y1 - t.y0);
   g.restore();
 }
+const vertSat = new Image(); vertSat.src = 'vert_sat.png'; // masque de végétation tiré de l'orthophoto, outils/fetch_satellite.py
+function paintMarche(g) { // pavés clairs, « frissons » rappelant la brise du lac, bande de plage côté lac
+  const { at, U0, U1, V0, V1 } = MARCHE; g.save(); g.fillStyle = '#d9d4c9'; g.fill(MARCHE.path); g.clip(MARCHE.path);
+  g.strokeStyle = 'rgba(120,115,105,0.22)'; g.lineWidth = 1.4; g.lineCap = 'round';
+  for (let s = U0 + 4; s < U1 - 18; s += 5) { g.beginPath(); for (let t = V0; t <= V1; t += 2) { const [x, y] = at(s + Math.sin(t * 0.18 + s * 0.07) * 1.8, t); g.lineTo(x, y); } g.stroke(); }
+  g.fillStyle = '#c8b996'; g.beginPath(); for (const [s, t] of [[U1 - 20, V0], [U1, V0], [U1, V1], [U1 - 20, V1]]) g.lineTo(...at(s, t)); g.fill(); // bosquet nord (gravier)
+  g.fillStyle = '#e8d6a6'; g.beginPath(); for (const [s, t] of [[U0, V0 + 15], [U0 + 7, V0 + 15], [U0 + 7, V1 - 20], [U0, V1 - 20]]) g.lineTo(...at(s, t)); g.fill(); // plage
+  g.restore();
+}
 function paintGround(g, onWater) { // onWater : animation de l'eau, peinte avant les routes pour passer sous les ponts
   g.lineCap = g.lineJoin = 'round';
   g.fillStyle = '#c3bcab'; g.fillRect(0, 0, GW, GH);
   for (const [c, p] of GROUND.areas) { g.fillStyle = c; g.fill(p); }
+  if (MARCHE) paintMarche(g);
+  if (vertSat.complete && vertSat.naturalWidth) { g.globalAlpha = 0.9; g.drawImage(vertSat, 0, 0, GW, GH); g.globalAlpha = 1; } // jardins vus du ciel (SWISSIMAGE)
   g.fillStyle = '#2f6d9b'; g.fill(lakePath);
   g.fillStyle = '#3d82b3'; g.fill(GROUND.water); g.strokeStyle = '#2e6f9c'; g.lineWidth = 0.6; g.stroke(GROUND.water); // Veveyse, ruisseaux, bassins
   for (const [c, w, p] of GROUND.streams) { g.strokeStyle = c; g.lineWidth = +w; g.stroke(p); }
@@ -207,6 +250,15 @@ const blds = M.buildings.map(b => {
     x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
 });
 
+// passages sous les immeubles : là où une rue `tu` coupe un mur, une ouverture sombre dans la façade
+for (const r of M.roads) if (r.tu) for (let i = 1; i < r.p.length; i++) {
+  const [ax, ay] = M.pts[r.p[i - 1]], [bx, by] = M.pts[r.p[i]];
+  for (const b of blds) { if (Math.max(ax, bx) < b.x0 || Math.min(ax, bx) > b.x1 || Math.max(ay, by) < b.y0 || Math.min(ay, by) > b.y1) continue;
+    b.p.forEach((q, k) => { const w = b.p[(k + 1) % b.p.length], ex = w[0] - q[0], ey = w[1] - q[1], dx = bx - ax, dy = by - ay, den = dx * ey - dy * ex; if (!den) return;
+      const t = ((q[0] - ax) * ey - (q[1] - ay) * ex) / den, u = ((q[0] - ax) * dy - (q[1] - ay) * dx) / den;
+      if (t < 0 || t > 1 || u < 0 || u > 1) return; const L = Math.hypot(ex, ey) || 1, hw = Math.min(r.w / 2 + 0.4, L / 2) / L;
+      (b.holes ||= []).push({ k, u0: Math.max(0, u - hw), u1: Math.min(1, u + hw), z: Math.min(3.4, b.h - 0.5) }); }); }
+}
 // ---------- graphes des rues (voitures) et des trottoirs (piétons) ----------
 const carAdj = new Map(), busAdj = new Map(), footAdj = new Map(), edgeRoad = new Map();
 const link = (adj, a, b) => { if (!adj.has(a)) adj.set(a, []); adj.get(a).push(b); };
@@ -1275,6 +1327,20 @@ function drawCar(v) {
   if (v.line) { ctx.save(); ctx.scale(0.1, 0.1); ctx.fillStyle = '#fff'; ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(v.line.n, -6, 5.3); ctx.restore(); }
   ctx.restore();
 }
+function drawEngin(e, P, cx, cy) { // engins de chantier jaunes : pelleteuse, rouleau, camion-benne
+  const c = Math.cos(e.a), s = Math.sin(e.a), o = (f, l) => [e.x + c * f - s * l, e.y + s * f + c * l];
+  if (e.k === 'pelle') { drawBox(P, e.x, e.y, 3.2, 2.2, 0, 1.4, '#2b2b2b', '#3a3a3a', cx, cy, e.a); drawBox(P, ...o(-0.3, 0), 2.4, 2, 1.4, 2.8, '#f2b51c', '#e0a10f', cx, cy, e.a);
+    const [ax, ay] = P(...o(0.9, 0.5), 2.6), [bx, by] = P(...o(3.2, 0.5), 3.6), [qx, qy] = P(...o(4.4, 0.5), 0.6); ctx.strokeStyle = '#d99a0b'; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(qx, qy); ctx.stroke(); }
+  else if (e.k === 'rouleau') { drawBox(P, ...o(1.2, 0), 1, 2, 0, 1.1, '#6d6d6d', '#8a8a8a', cx, cy, e.a); drawBox(P, ...o(-0.6, 0), 2.2, 1.8, 0.3, 2.2, '#f2b51c', '#e0a10f', cx, cy, e.a); }
+  else { drawBox(P, ...o(1.8, 0), 1.8, 2.3, 0.4, 2.6, '#f2b51c', '#3a4a5a', cx, cy, e.a); drawBox(P, ...o(-1.2, 0), 4, 2.4, 0.6, 2.2, '#c9c2b4', '#a79b84', cx, cy, e.a); }
+}
+function drawHoles(b, P) { // porche : ouverture sombre dans le mur tourné vers la caméra
+  for (const h of b.holes) { const e = b.edges[h.k]; if (e.nx * (e.mx - cam.x) + e.ny * (e.my - cam.y) >= 0) continue;
+    const q = b.p[h.k], w = b.p[(h.k + 1) % b.p.length], A = [q[0] + (w[0] - q[0]) * h.u0, q[1] + (w[1] - q[1]) * h.u0], B = [q[0] + (w[0] - q[0]) * h.u1, q[1] + (w[1] - q[1]) * h.u1];
+    const [a1, a2] = P(A[0], A[1], h.z), [b1, b2] = P(B[0], B[1], h.z);
+    ctx.fillStyle = '#17181b'; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.lineTo(b1, b2); ctx.lineTo(a1, a2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 0.15; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(a1, a2); ctx.lineTo(b1, b2); ctx.lineTo(B[0], B[1]); ctx.stroke(); }
+}
 function drawMotif(v, L, W) {
   const c = v.motifCol; ctx.fillStyle = c; ctx.strokeStyle = c;
   if (v.motif === 'bandes') { ctx.fillRect(-L, -0.42, v.l, 0.3); ctx.fillRect(-L, 0.12, v.l, 0.3); }
@@ -1348,6 +1414,9 @@ function render() {
       const [ax, ay] = P(x + 1.5, y, 2.4), [bx, by] = P(x + 4.5, y - 1, 3.5), [qx, qy] = P(x + 6, y - 0.5, 0.5);
       ctx.strokeStyle = '#d99a0b'; ctx.lineWidth = 0.45; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(qx, qy); ctx.stroke(); }
   }
+  if (MARCHE) { const [kx, ky] = MARCHE.at(MARCHE.U1 - 10, (MARCHE.V0 + MARCHE.V1) / 2), ka = Math.atan2(MARCHE.u[1], MARCHE.u[0]);
+    if (kx > x0 && kx < x1 && ky > y0 && ky < y1) drawBox(P, kx, ky, 4, 4, 0, 3.2, '#e9e6df', '#8f8a80', cx, cy, ka); // kiosque du bosquet
+    for (const e of MARCHE.engins) if (e.x > x0 && e.x < x1 && e.y > y0 && e.y < y1) drawEngin(e, P, cx, cy); }
   for (const tb of tables) if (tb.x > x0 && tb.x < x1 && tb.y > y0 && tb.y < y1) {
     ctx.save(); ctx.translate(tb.x, tb.y); ctx.rotate(tb.rot);
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(-1.37 + 0.25, -0.76 + 0.35, 2.74, 1.52);
@@ -1392,7 +1461,7 @@ function render() {
   vis.sort((a, b) => Math.hypot(b.cx - cx, b.cy - cy) - Math.hypot(a.cx - cx, a.cy - cy));
   for (const b of [...vis.filter(b => b.h < 9), null, ...vis.filter(b => b.h >= 9)]) { // null : les arbres
     if (!b) { drawTrees(); continue; }
-    if (b.mesh) { drawMesh(b.mesh, P, cx, cy, t); continue; }
+    if (b.mesh) { drawMesh(b.mesh, P, cx, cy, t); if (b.holes) drawHoles(b, P); continue; }
     const k = H / (H - Math.min(b.h, H * 0.7)), roof = b.p.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
     b.p.forEach((q, i) => {
       const e = b.edges[i];
@@ -1403,6 +1472,7 @@ function render() {
     });
     ctx.fillStyle = b.roof; ctx.beginPath(); for (const [x, y] of roof) ctx.lineTo(x, y); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = b.rim; ctx.lineWidth = 0.35; ctx.stroke();
+    if (b.holes) drawHoles(b, P);
   }
 
   // silhouette du joueur par-dessus les toits, pour ne jamais le perdre dans les ruelles
@@ -1661,7 +1731,11 @@ function night(cx, cy, x0, x1, y0, y1, P, H, vis) {
   for (const b of vis) { const top = b.p.map(([x, y]) => P(x, y, b.h)); for (let i = 0; i < b.p.length; i++) { const j = (i + 1) % b.p.length; poly([b.p[i], b.p[j], top[j], top[i]]); }
     poly([...top]); if (b.mesh) for (const pn of b.mesh.pans) poly(pn.pts.map(([x, y, z]) => P(x, y, z))); }
   for (const [x, y, r] of M.trees) { if (!inV(x, y)) continue; const kk = H / (H - (4 + r * 1.3)), tx = cx + (x - cx) * kk, ty = cy + (y - cy) * kk; nx.moveTo(tx + r * kk, ty); nx.arc(tx, ty, r * kk, 0, 7); }
-  nx.fill('nonzero');
+  // effacer puis remettre le noir à son niveau exact : sinon le noir s'ajoute au noir partout, sauf sous les lumières (qui se voyaient à travers)
+  const dark = nx.fillStyle, refill = f => { nx.globalCompositeOperation = 'destination-out'; nx.fillStyle = nx.strokeStyle = '#000'; f();
+    nx.globalCompositeOperation = 'source-over'; nx.fillStyle = nx.strokeStyle = dark; f(); };
+  refill(() => nx.fill('nonzero'));
+  refill(() => { nx.lineWidth = 8; nx.lineCap = 'butt'; nx.stroke(railBridges); for (const b of railPonts) if (inV(b.x0, b.y0, 60)) nx.fill(b.path); }); // sous les ponts du train
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(nCv, 0, 0); ctx.setTransform(m);
 }
 // ---------- menu (H ou Échap) : lignes à cocher, flèches + Entrée ou souris ----------
@@ -1669,7 +1743,7 @@ const ACCUEIL = [
   { id: 'jouer', t: () => (started ? '▶  Reprendre la partie' : '▶  Jouer') },
   { id: 'explore', t: () => '🔎  Explorer la ville librement' },
   { id: 'reglages', t: () => '⚙  Réglages' },
-  { id: 'journal', t: () => '📰  Nouveautés à essayer' },
+  ...(window.PUBLIC ? [] : [{ id: 'journal', t: () => '📰  Nouveautés à essayer' }]), // version publique : pas de relecture
   { id: 'avis', t: () => '💬  Commenter le jeu, signaler un bug' },
 ];
 const MAIN_MENU = [
@@ -1701,7 +1775,10 @@ const JOURNAL = [
   ['18/12', 'Bois et jardins (coteau des Bosquets, Nestlé)', () => tpExplore(...geoXY(46.4655, 6.8475), 3)],
   ['18/12', 'Ponts du train au-dessus des routes (Gilamont)', () => { const b = railPonts.sort((a, c) => Math.hypot(a.x0 - 800, a.y0 - 1700) - Math.hypot(c.x0 - 800, c.y0 - 1700))[0]; if (b) tpExplore((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 7); }],
   ['18/12', 'Passages sous les immeubles', () => { const r = M.roads.find(r => r.tu && r.car) || M.roads.find(r => r.tu); if (r) tpFoot(...xy(r.p[0])); }],
-  ['18/12', 'Travaux de la Place du Marché', () => { const c = chantiers.find(c => c.big) || chantiers[0]; if (c) tpExplore(c.c[0], c.c[1], 5); }],
+  ['18/12', 'Porches dessinés dans les façades', () => { const r = M.roads.find(r => r.tu && r.car) || M.roads.find(r => r.tu); if (r) { const [x, y] = xy(r.p[0]); tpExplore(x - 30, y + 25, 11); } }],
+  ['18/12', 'Phares et lampadaires cachés par les arbres et les ponts (nuit)', () => { opts.nuit = true; saveOpts(); dayT = 300; tpExplore(261, 1926, 9); }],
+  ['18/12', 'Jardins des villas vus du ciel (orthophoto swisstopo)', () => tpExplore(1750, 900, 3.5)],
+  ['18/12', 'Nouvelle Place du Marché (plan VWA) et travaux autour', () => { if (MARCHE) { const [x, y] = MARCHE.at(0, 0); tpExplore(x, y, 4.5); } }],
   ['18/12', 'Ping-pong : on t\'appelle, approche-toi', () => { const t = tables.sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (t) tpFoot(t.x + 12, t.y); }],
   ['18/12', 'Plats selon le resto (plus de fondue chez l\'Indien)', () => { mission = null; newMission(); }],
   ['18/12', 'Nestlé : le sachet mystérieux', () => { mission = null; special('nestle'); }],
@@ -1734,18 +1811,29 @@ const slug = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '
   if (j) setTimeout(() => menuAct(j.id), 300); }
 const AVIS_URL = 'https://claude.ai/artifact/M85WYWTJsR3xt4Xyn59c3x#avis';
 // panneau latéral des nouveautés : reste ouvert une fois une nouveauté choisie, on passe à la suivante d'un clic
+// retours de relecture tapés dans le panneau (version locale seulement) : localStorage rr-revue {slug: {v: ok|no, txt}}
+const revue = r => { try { if (r) localStorage.setItem('rr-revue', JSON.stringify(r)); return JSON.parse(localStorage.getItem('rr-revue') || '{}'); } catch { return r || {}; } };
 function sidePanel(cur, fold) {
   let d = document.getElementById('nouv');
   if (!d) { d = document.createElement('div'); d.id = 'nouv'; document.body.appendChild(d); if (TOUCH) d.dataset.f = 1; // téléphone : replié en barre « ‹ nouveauté › » en bas, entre joystick et boutons
     d.style.cssText = (TOUCH ? 'left:50%;transform:translateX(-50%);bottom:calc(56px + env(safe-area-inset-bottom));width:min(380px,52vw);max-height:calc(100% - 120px);font:13px system-ui;'
       : 'right:8px;top:60px;width:270px;max-height:calc(100% - 120px);font:12px system-ui;') + 'position:fixed;overflow:auto;background:rgba(10,10,14,.85);color:#eee;border:1px solid #444;border-radius:8px;padding:6px;z-index:5;user-select:none;-webkit-user-select:none';
-    d.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); }); }
+    d.addEventListener('pointerdown', e => { if (!/TEXTAREA|BUTTON/.test(e.target.tagName)) e.preventDefault(); e.stopPropagation(); });
+    d.addEventListener('keydown', e => e.stopPropagation()); d.addEventListener('keyup', e => e.stopPropagation()); }
   if (fold != null) { if (fold) d.dataset.f = 1; else delete d.dataset.f; }
   const js = JOURNAL.filter(j => j.go), i = js.findIndex(j => j.id === cur), cj = js[i];
   const nav = `<div style="display:flex;align-items:center;gap:6px"><span data-n="-1" style="padding:4px 10px;font-size:18px;cursor:pointer">‹</span><span data-r style="flex:1;text-align:center;color:#ffd23a;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${cj ? cj.t() : '📰 Nouveautés'}</span><span data-n="1" style="padding:4px 10px;font-size:18px;cursor:pointer">›</span><span data-x style="padding:4px 6px;cursor:pointer">✕</span></div>`;
-  d.innerHTML = nav + (d.dataset.f ? '' : js.map(j => `<div data-j="${j.id}" style="padding:${TOUCH ? 8 : 5}px 6px;border-radius:5px;cursor:pointer;${j.id === cur ? 'background:rgba(255,210,58,.25);color:#ffd23a' : ''}">${j.t()}</div>`).join(''));
+  const R = revue(), key = j => slug(j.t().replace(/^\S+ · /, '')), mark = j => ({ ok: ' ✅', no: ' ✏️' })[R[key(j)]?.v] || '';
+  const avis = cj ? (r => `<div style="padding:6px;border-top:1px solid #444;margin-top:4px"><div style="display:flex;gap:6px"><button data-v="ok" style="flex:1;padding:6px;border-radius:6px;border:0;cursor:pointer;background:${r.v === 'ok' ? '#38d16a' : '#333'};color:${r.v === 'ok' ? '#111' : '#eee'}">✓ C'est bon</button><button data-v="no" style="flex:1;padding:6px;border-radius:6px;border:0;cursor:pointer;background:${r.v === 'no' ? '#ff6a55' : '#333'};color:${r.v === 'no' ? '#111' : '#eee'}">✎ À revoir</button></div>
+    <textarea data-txt placeholder="Ce qu'il faudrait changer…" style="width:100%;box-sizing:border-box;margin-top:6px;min-height:52px;background:#1b1d20;color:#eee;border:1px solid #555;border-radius:6px;font:13px system-ui;padding:6px">${(r.txt || '').replace(/</g, '&lt;')}</textarea>
+    <button data-copy style="width:100%;margin-top:4px;padding:6px;border-radius:6px;border:0;background:#ffd23a;color:#111;cursor:pointer">📋 Copier tous mes retours</button></div>`)(R[key(cj)] || {}) : '';
+  d.innerHTML = nav + avis + (d.dataset.f ? '' : js.map(j => `<div data-j="${j.id}" style="padding:${TOUCH ? 8 : 5}px 6px;border-radius:5px;cursor:pointer;${j.id === cur ? 'background:rgba(255,210,58,.25);color:#ffd23a' : ''}">${j.t()}${mark(j)}</div>`).join(''));
+  const ta = d.querySelector('[data-txt]'); if (ta) ta.oninput = () => { const r = revue(); (r[key(cj)] ||= {}).txt = ta.value; revue(r); };
   const go = j => { sidePanel(j.id, TOUCH ? 1 : null); j.go(); };
-  d.onclick = e => { const t = e.target.closest('[data-j],[data-x],[data-r],[data-n]'); if (!t) return; if (t.dataset.x != null) return d.remove();
+  d.onclick = e => { const t = e.target.closest('[data-j],[data-x],[data-r],[data-n],[data-v],[data-copy]'); if (!t) return; if (t.dataset.x != null) return d.remove();
+    if (t.dataset.v) { const r = revue(), o = (r[key(cj)] ||= {}); o.v = o.v === t.dataset.v ? null : t.dataset.v; revue(r); return sidePanel(cur); }
+    if (t.dataset.copy != null) { const r = revue(); const txt = js.map(j => { const o = r[key(j)]; return o && (o.v || o.txt) ? `- ${j.t()} : ${o.v === 'ok' ? 'bon' : o.v === 'no' ? 'à revoir' : ''}${o.txt ? ' — ' + o.txt : ''}` : ''; }).filter(Boolean).join('\n');
+      navigator.clipboard?.writeText('Riviera Rodéo, mes retours :\n' + txt).then(() => { t.textContent = '✓ Copié, colle-le à Claude'; }, () => { t.textContent = 'Copie refusée'; }); return; }
     if (t.dataset.r != null) return sidePanel(cur, !d.dataset.f);
     if (t.dataset.n) return go(js[(i + +t.dataset.n + js.length) % js.length]);
     go(JOURNAL.find(j => j.id === t.dataset.j)); };
@@ -1757,7 +1845,7 @@ function menuAct(id) {
   if (id === 'reglages') { page = 2; sel = 0; return; }
   if (id === 'avis') { const a = document.createElement('a'); a.href = AVIS_URL; a.target = '_blank'; a.rel = 'noopener'; a.click(); return; }
   if (id === 'retour') { page = 0; sel = 0; return; }
-  if (id[0] === 'j' && id.length < 4) { const j = JOURNAL.find(j => j.id === id); page = 0; showHelp = false; started = true; sidePanel(j.id); return j.go(); }
+  if (id[0] === 'j' && id.length < 4) { const j = JOURNAL.find(j => j.id === id); page = 0; showHelp = false; started = true; if (!window.PUBLIC) sidePanel(j.id); return j.go(); }
   if (id === 'jouer') { showHelp = false; started = true; return; }
   if (id === 'explore') {
     ex.on = showHelp ? true : !ex.on; Object.assign(ex, { x: cam.x, y: cam.y, z: Math.min(cam.z, 6) }); showHelp = false; started = true; page = 0;
