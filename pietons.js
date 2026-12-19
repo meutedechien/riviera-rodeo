@@ -77,3 +77,17 @@ const newsLine = () => { // pioche sans remise : toutes les phrases (actu + vill
   return newsBag.pop(); };
 let newsT = 3, crowdT = 0;
 
+// ---------- client·es des terrasses : assis·es, ils boivent et papotent (dessin : drawTerrasse, rendu.js) ----------
+const clients = [], terrasses = TERRASSES.map(tb => { const n = 2 + (Math.random() * 3 | 0), r0 = rnd(0, 6.28);
+  const gens = Array.from({ length: n }, (_, i) => ({ r: r0 + i * 6.283 / n, ph: rnd(0, 6.28), v: rnd(0.5, 0.9), shirt: pick(SHIRTS), skin: pick(['#f1c9a5', '#e0b48c', '#b98058', '#7a4f33']), verre: pick(['#e8a92a', '#e8a92a', '#8e1f3a', '#f0e6a8', '#e8622a']), lieu: tb.lieu, sayT: 0 })); // bière, rouge, blanc, spritz
+  for (const g of gens) { g.x = tb.x + Math.cos(g.r); g.y = tb.y + Math.sin(g.r); clients.push(g); }
+  return { ...tb, gens }; });
+const SANTE = ['Santé !', 'Santé, conservation !', 'À la tienne !', 'On remet ça ?', 'C\'est ma tournée.', 'Encore un petit verre ?', 'Un déci de chasselas, s\'il vous plaît !', 'On est bien, là.', 'Il reste des cacahuètes ?', 'On commande une planchette ?', 'Qui a vu le serveur ?', 'Tchin !'];
+let santeT = 2;
+function terrasseStep(dt) {
+  for (const g of clients) if (g.sayT > 0) g.sayT -= dt;
+  if ((santeT -= dt) > 0) return; santeT = rnd(2.5, 6);
+  const pres = clients.filter(g => g.sayT <= 0 && Math.hypot(g.x - player.x, g.y - player.y) < 30);
+  if (pres.length) say(pick(pres), pick(phrasesDe(pres[0].lieu)), 2.4);
+}
+const phrasesDe = lieu => lieu === 'bachi' ? [...SANTE, 'Vivement le concert !', 'Les coursiers d\'en face roulent trop vite.'] : [...SANTE, 'Y a un concert ce soir, non ?', 'Le bout du monde, c\'est pas si loin.'];

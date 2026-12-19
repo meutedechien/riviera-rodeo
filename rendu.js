@@ -86,13 +86,14 @@ function drawBox(P, x, y, w, d, z0, z1, col, top, cx, cy, rot = 0) { // boîte t
   quad(P, c.map(([a, b]) => [a, b, z1]), top || col);
 }
 function drawMesh(m, P, cx, cy, t) {
-  for (const w of m.walls) {
-    if (w.nx * (w.mx - cx) + w.ny * (w.my - cy) >= 0) continue; // mur de dos
-    quad(P, [[w.q[0], w.q[1], 0], [w.r[0], w.r[1], 0], w.r, w.q], w.col);
-  }
-  for (const pn of m.pans) {
+  for (const pn of m.pans) { // du plus bas au plus haut, chaque pan avec ses murs : un toit bas ne cache plus la façade derrière lui
+    for (const w of pn.walls || []) {
+      if (w.nx * (w.mx - cx) + w.ny * (w.my - cy) >= 0) continue; // mur de dos
+      quad(P, [[w.q[0], w.q[1], w.z0], [w.r[0], w.r[1], w.z0], w.r, w.q], w.col);
+    }
     ctx.fillStyle = pn.col; ctx.beginPath(); for (const [x, y, z] of pn.pts) { const [a, c] = P(x, y, z); ctx.lineTo(a, c); } ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(40,25,20,0.35)'; ctx.lineWidth = 0.12; ctx.stroke();
+    if (pn.walls) { ctx.strokeStyle = 'rgba(40,30,28,0.55)'; ctx.lineWidth = 0.3; ctx.beginPath(); for (const w of pn.walls) { ctx.moveTo(...P(...w.q)); ctx.lineTo(...P(...w.r)); } ctx.stroke(); } // bord du toit : deux toits voisins ne se confondent plus
   }
   for (const d of m.deco) {
     if (d.t === 'box') {
@@ -119,9 +120,19 @@ function drawCar(v) {
     const me = v === player.inV;
     if (me) { ctx.fillStyle = 'rgba(255,210,58,0.35)'; ctx.beginPath(); ctx.arc(0, 0, 1.6, 0, 7); ctx.fill(); ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 0.12; ctx.stroke(); }
     ctx.scale(1.4, 1.4); ctx.lineCap = 'round';
+    if (v.m === 'cargo') { // caisse en bois devant, sa charge dedans, la roue avant au bout ; le reste du vélo recule
+      ctx.strokeStyle = '#1b1b1d'; ctx.lineWidth = 0.18; ctx.beginPath(); ctx.moveTo(0.95, 0); ctx.lineTo(1.25, 0); ctx.stroke();
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0.18, -0.26, 0.95, 0.66); ctx.fillStyle = '#b98a55'; ctx.fillRect(0.1, -0.34, 0.95, 0.68); ctx.fillStyle = '#6b4a2c'; ctx.fillRect(0.16, -0.28, 0.83, 0.56);
+      const rond = (x, y, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
+      if (v.charge === 'enfants') for (const [y, c] of [[-0.13, '#e8c42a'], [0.13, '#2f6fd2']]) { rond(0.45, y, 0.15, '#d8402f'); rond(0.5, y, 0.115, c); }
+      else if (v.charge === 'colis') for (const [x, y, s, c] of [[0.2, -0.24, 0.3, '#d6b483'], [0.54, -0.22, 0.4, '#c79a63'], [0.22, 0.08, 0.24, '#e9e4d8']]) { ctx.fillStyle = c; ctx.fillRect(x, y, s, Math.min(s, 0.46)); ctx.fillStyle = 'rgba(255,240,200,0.7)'; ctx.fillRect(x, y + s / 2 - 0.02, s, 0.05); }
+      else if (v.charge === 'legumes') for (let i = 0; i < 9; i++) rond(0.27 + (i % 3) * 0.28, -0.17 + (i / 3 | 0) * 0.17, 0.11, ['#3ba55c', '#e07b28', '#d8402f', '#5fb04a'][i % 4]);
+      else if (v.charge === 'chien') { ctx.fillStyle = '#8a5a34'; ctx.beginPath(); ctx.ellipse(0.48, 0, 0.26, 0.15, 0, 0, 7); ctx.fill(); rond(0.78, 0, 0.12, '#a06a3e'); rond(0.74, -0.12, 0.05, '#5a3820'); rond(0.74, 0.12, 0.05, '#5a3820'); rond(0.89, 0, 0.035, '#1b1b1d'); }
+      ctx.translate(-0.5, 0);
+    }
     if (v.motif === 'panier') { ctx.fillStyle = v.motifCol; ctx.fillRect(0.68, -0.28, 0.42, 0.56); ctx.strokeStyle = '#5a3d22'; ctx.lineWidth = 0.05; ctx.strokeRect(0.68, -0.28, 0.42, 0.56); }
     if (v.motif === 'fanion') { ctx.strokeStyle = '#ddd'; ctx.lineWidth = 0.04; ctx.beginPath(); ctx.moveTo(-0.75, 0); ctx.lineTo(-1.5, -0.5); ctx.stroke(); ctx.fillStyle = v.motifCol; ctx.beginPath(); ctx.moveTo(-1.5, -0.5); ctx.lineTo(-1.2, -0.75); ctx.lineTo(-1.32, -0.38); ctx.fill(); }
-    ctx.strokeStyle = v.motif === 'fluo' ? v.motifCol : '#1b1b1d'; ctx.lineWidth = 0.18; ctx.beginPath(); ctx.moveTo(-0.9, 0); ctx.lineTo(-0.45, 0); ctx.moveTo(0.45, 0); ctx.lineTo(0.9, 0); ctx.stroke();
+    ctx.strokeStyle = v.motif === 'fluo' ? v.motifCol : '#1b1b1d'; ctx.lineWidth = 0.18; ctx.beginPath(); ctx.moveTo(-0.9, 0); ctx.lineTo(-0.45, 0); if (v.m !== 'cargo') { ctx.moveTo(0.45, 0); ctx.lineTo(0.9, 0); } ctx.stroke();
     ctx.strokeStyle = v.color; ctx.lineWidth = 0.15; ctx.beginPath(); ctx.moveTo(-0.55, 0); ctx.lineTo(0.6, 0); ctx.moveTo(0.6, -0.34); ctx.lineTo(0.6, 0.34); ctx.stroke();
     if (v.ai || me) { // cycliste avec casque
       ctx.fillStyle = me ? '#ffcc00' : v.shirt ||= pick(['#3d6fb6', '#c8452f', '#3d8c4a', '#eee', '#7a4fb0']);
@@ -131,6 +142,18 @@ function drawCar(v) {
       ctx.fillStyle = '#e0b48c'; ctx.beginPath(); ctx.arc(0.58, -0.32, 0.07, 0, 7); ctx.moveTo(0.65, 0.32); ctx.arc(0.58, 0.32, 0.07, 0, 7); ctx.fill(); // mains
       ctx.fillStyle = me ? '#e8402f' : '#333'; ctx.beginPath(); ctx.arc(0.06, 0, 0.19, 0, 7); ctx.fill();
     }
+    ctx.restore(); return;
+  }
+  if (v.type === 'skate') { // planche, roues, et le joueur de profil, qui pousse du pied quand il accélère
+    const me = v === player.inV, sp = Math.hypot(v.vx, v.vy); ctx.scale(1.4, 1.4);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.roundRect(-0.46, -0.08, 1, 0.3, 0.15); ctx.fill();
+    ctx.fillStyle = '#f4f2ea'; for (const x of [-0.32, 0.24]) for (const y of [-0.18, 0.12]) ctx.fillRect(x, y, 0.1, 0.07);
+    ctx.fillStyle = v.color; ctx.beginPath(); ctx.roundRect(-0.52, -0.15, 1.04, 0.3, 0.15); ctx.fill(); ctx.fillStyle = '#26272b'; ctx.beginPath(); ctx.roundRect(-0.46, -0.11, 0.92, 0.22, 0.11); ctx.fill();
+    ctx.fillStyle = '#ffd23a'; ctx.beginPath(); ctx.moveTo(0.1, -0.08); ctx.lineTo(-0.08, 0.02); ctx.lineTo(0, 0.02); ctx.lineTo(-0.06, 0.09); ctx.lineTo(0.12, -0.01); ctx.lineTo(0.03, -0.01); ctx.fill(); // éclair
+    if (me) { const k = sp > 0.5 && sp < 9 && down('KeyW', 'ArrowUp') ? Math.sin(performance.now() / 130) : 0;
+      if (k) { ctx.fillStyle = '#2a2a30'; ctx.fillRect(-0.15 - k * 0.3, 0.2, 0.28, 0.14); }
+      ctx.strokeStyle = '#ffcc00'; ctx.lineWidth = 0.12; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-0.5, -0.06 + k * 0.05); ctx.lineTo(0.5, 0.06 - k * 0.05); ctx.stroke();
+      ctx.fillStyle = '#ffcc00'; ctx.beginPath(); ctx.ellipse(0, 0, 0.34, 0.22, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#e8402f'; ctx.beginPath(); ctx.arc(0.04, 0, 0.18, 0, 7); ctx.fill(); }
     ctx.restore(); return;
   }
   if (v.type === 'boat') {
@@ -218,6 +241,23 @@ function drawPerson(x, y, a, shirt, skin, fallen, step) {
   ctx.restore();
 }
 
+// passages sous les immeubles : le couloir exact (parties de rue `tu` vraiment sous un bâtiment), ouvert dans le toit quand on s'en approche
+const passages = M.roads.filter(r => r.tu && !r.ug).map(r => { const path = new Path2D(), pts = []; let L = 0;
+  for (let i = 1; i < r.p.length; i++) { const [ax, ay] = xy(r.p[i - 1]), [bx, by] = xy(r.p[i]), l = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / l, uy = (by - ay) / l, w = r.w / 2 + 0.3; let d0 = null;
+    const ferme = d1 => { if (d0 === null) return; const a = Math.max(0, d0 - 0.4), b = Math.min(l, d1 + 0.4); L += b - a; [[a, -w], [b, -w], [b, w], [a, w]].forEach(([u, v], k) => path[k ? 'lineTo' : 'moveTo'](ax + ux * u - uy * v, ay + uy * u + ux * v)); path.closePath(); d0 = null; };
+    for (let d = 0; d <= l; d += 0.5) { const x = ax + ux * d, y = ay + uy * d; if (underBuilding(x, y)) { d0 ??= d; pts.push([x, y]); } else ferme(d - 0.5); } ferme(l); }
+  return { r, path, pts, L }; }).filter(p => p.L > 2);
+const passageK = p => { let d = 99; for (const [x, y] of p.pts) d = Math.min(d, Math.hypot(x - player.x, y - player.y)); return clamp((14 - d) / 8, 0, 1); }; // 1 dedans ou à moins de 6 m, 0 à 14 m
+function drawTerrasse(tb, t) { // table ronde, chaises, client·es qui lèvent leur verre à tour de rôle
+  for (const g of tb.gens) { const c = Math.cos(g.r), s = Math.sin(g.r);
+    ctx.save(); ctx.translate(tb.x + c * 1.02, tb.y + s * 1.02); ctx.rotate(g.r); ctx.fillStyle = '#6b4a2c'; ctx.fillRect(-0.22, -0.28, 0.52, 0.56); ctx.fillStyle = '#8a6238'; ctx.fillRect(-0.22, -0.28, 0.42, 0.56); ctx.restore();
+    drawPerson(tb.x + c * 0.92, tb.y + s * 0.92, g.r + Math.PI, g.shirt, g.skin, false, 0); }
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.arc(tb.x + 0.1, tb.y + 0.14, 0.52, 0, 7); ctx.fill();
+  ctx.fillStyle = '#e9e4d8'; ctx.beginPath(); ctx.arc(tb.x, tb.y, 0.5, 0, 7); ctx.fill(); ctx.strokeStyle = '#8d877c'; ctx.lineWidth = 0.05; ctx.stroke();
+  for (const g of tb.gens) { const boit = clamp(Math.sin(t * g.v + g.ph) * 3 - 1.8, 0, 1), d = 0.3 + 0.42 * boit, x = tb.x + Math.cos(g.r + 0.15) * d, y = tb.y + Math.sin(g.r + 0.15) * d; // du bord de la table jusqu'à la bouche
+    if (boit > 0) { ctx.strokeStyle = g.skin; ctx.lineWidth = 0.1; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(tb.x + Math.cos(g.r + 0.32) * 0.95, tb.y + Math.sin(g.r + 0.32) * 0.95); ctx.lineTo(x, y); ctx.stroke(); }
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.arc(x, y, 0.105, 0, 7); ctx.fill(); ctx.fillStyle = g.verre; ctx.beginPath(); ctx.arc(x, y, 0.075, 0, 7); ctx.fill(); }
+}
 // sol en cache : retracer toute la ville à chaque image saccadait (Safari). Deux calques (sous / sur l'eau animée),
 // retracés quand la caméra sort de la marge (placée en avant du véhicule) ou que le zoom change de plus de 6 %.
 const solC = { a: document.createElement('canvas'), b: document.createElement('canvas') };
@@ -250,6 +290,22 @@ function dessus(e) { // au-dessus d'un souterrain (à dessiner après le sol) : 
   const a = e.ai ? [e.ai.a, e.ai.b] : e.from != null ? [e.from, e.to] : null;
   return a ? !boucheN.has(a[0]) && !boucheN.has(a[1]) : !presBouche(e.x, e.y) && !presBouche(e.x + c, e.y + s) && !presBouche(e.x - c, e.y - s);
 }
+// bord de carte : la ville devient floue puis se perd dans la brume (une petite image étirée, préparée une fois)
+const BRUME = '#c3ccd1', BORD = { m: 40, k: 8 };
+const bordC = (() => {
+  const { m, k } = BORD, c = document.createElement('canvas'); c.width = Math.ceil((GW + 2 * m) / k); c.height = Math.ceil((GH + 2 * m) / k);
+  const g = c.getContext('2d'), W = c.width, H = c.height; g.imageSmoothingQuality = 'high'; g.fillStyle = BRUME; g.fillRect(0, 0, W, H); g.drawImage(mapC, m / k, m / k, GW / k, GH / k);
+  const d = g.getImageData(0, 0, W, H), B = [1, 3, 5].map(i => parseInt(BRUME.slice(i, i + 2), 16)), s = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+  for (let n = 0; n < 3; n++) for (const pas of [4, W * 4]) { const o = d.data.slice(), N = o.length; for (let i = 0; i < N; i++) if (i % 4 < 3) d.data[i] = (o[i] * 2 + (o[i - pas] ?? o[i]) + (o[i + pas] ?? o[i])) / 4; } // flou
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const X = (x + 0.5) * k - m, Y = (y + 0.5) * k - m, e = Math.min(X, Y, GW - X, GH - Y) + 7 * Math.sin(X / 23 + Y / 41) + 5 * Math.sin(X / 11 - Y / 13), i = (y * W + x) * 4, f = s((52 - e) / 48); // e : distance au bord, un peu ondulée
+    for (let j = 0; j < 3; j++) d.data[i + j] += (B[j] - d.data[i + j]) * f; d.data[i + 3] = 255 * s((80 - e) / 45); }
+  g.putImageData(d, 0, 0); return c;
+})();
+function drawBord(x0, x1, y0, y1) {
+  const { m, k } = BORD, a = m - k; if (x0 > 130 && y0 > 130 && x1 < GW - 130 && y1 < GH - 130) return;
+  ctx.drawImage(bordC, -m, -m, bordC.width * k, bordC.height * k);
+  ctx.fillStyle = BRUME; ctx.beginPath(); ctx.rect(x0 - 50, y0 - 50, x1 - x0 + 100, y1 - y0 + 100); ctx.rect(-a, -a, GW + 2 * a, GH + 2 * a); ctx.fill('evenodd');
+}
 function render() {
   for (const e of vehicles) if (e.ai || e.vx || e.vy || e === player.inV || e.dehors === undefined) niveau(e);
   for (const e of peds) niveau(e);
@@ -261,13 +317,14 @@ function render() {
     const tb = mission?.match && mission.from; // ping-pong : gros plan, la table au centre
     cam.x += ((tb ? tb.x : player.x + (v ? v.vx * 0.7 : 0)) - cam.x) * 0.1;
     cam.y += ((tb ? tb.y : player.y + (v ? v.vy * 0.7 : 0)) - cam.y) * 0.1;
-    zCible = tb ? Math.min(innerWidth, innerHeight) / 4.8 : garageDiv ? (v?.type === 'bike' ? 24 : 22) : v ? (v.type === 'bike' ? 15 : 11) - (opts.zoomVitesse ? Math.min(sp, 28) * (v.type === 'bike' ? 0.22 : 0.17) : 0) : 15;
+    zCible = tb ? Math.min(innerWidth, innerHeight) / 4.8 : garageDiv ? (v?.type === 'bike' ? 24 : 22) : v ? (leger(v) ? 15 : 11) - (opts.zoomVitesse ? Math.min(sp, 28) * (v.type === 'bike' ? 0.22 : 0.17) : 0) : 15;
+    if (epure) zCible *= epure.zoom;
     cam.z += (zCible - cam.z) * (tb || garageDiv || cam.z > 30 ? 0.08 : 0.04);
   }
   const z = cam.z * dpr, vw = innerWidth / cam.z, vh = innerHeight / cam.z, H = Math.max(vh * 0.8, 80); // hauteur de la caméra en m (plus bas = façades plus visibles ; 80 m mini pour garder les ruelles lisibles)
   const kx = (Math.random() - 0.5) * shake * 1.2, ky = (Math.random() - 0.5) * shake * 1.2, cx = cam.x + kx, cy = cam.y + ky;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#3a3c40'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = BRUME; ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.setTransform(z, 0, 0, z, cv.width / 2 - cx * z, cv.height / 2 - cy * z);
   ctx.imageSmoothingEnabled = true;
   const x0 = cx - vw / 2 - 30, x1 = cx + vw / 2 + 30, y0 = cy - vh / 2 - 30, y1 = cy + vh / 2 + 30;
@@ -338,20 +395,20 @@ function render() {
         ctx.fillStyle = '#fff'; ctx.strokeStyle = '#555'; ctx.lineWidth = 0.008; ctx.beginPath(); ctx.arc(u + hgt * 0.5, y - hgt * 0.5, 0.045 + hgt * 0.08, 0, 7); ctx.fill(); ctx.stroke(); } }
     ctx.restore();
   }
+  for (const tb of terrasses) if (tb.x > x0 && tb.x < x1 && tb.y > y0 && tb.y < y1) drawTerrasse(tb, t);
   for (const p of peds) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, p.down > 0, t * p.sp * 2);
   for (const o of vehicles) if (o.type === 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10) drawCar(o);
   for (const o of vehicles) if (o.type !== 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10) drawCar(o);
-  if (!v && !dessus(player)) drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', false, player.step || 0);
+  if (!v && !dessus(player)) drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0);
   const fantomes = ok => { for (const o of vehicles) if (o !== v && o.type !== 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10 && ok(o)) drawCar(o);
     for (const p of peds) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1 && ok(p)) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, p.down > 0, t * p.sp * 2); };
   // souterrains et ponts du train : le sol est redessiné par-dessus ce qui passe dessous, puis on dessine ce qui roule ou marche au-dessus
   ctx.save(); ctx.clip(couvre); ctx.drawImage(S.b, S.x0, S.y0, S.w, S.h);
   if (player.sous) { ctx.lineCap = 'butt'; ctx.strokeStyle = 'rgba(20,18,26,0.16)'; for (const [, w, p] of GROUND.ug) { ctx.lineWidth = +w; ctx.stroke(p); } } // on devine la route quand on est dedans
-  ctx.globalAlpha = 0.35; fantomes(e => !dessus(e)); ctx.restore(); // comme sous un arbre : on devine qui passe dessous
+  ctx.globalAlpha = 0.15; fantomes(e => !dessus(e)); ctx.restore(); // comme sous un arbre : on devine qui passe dessous
   for (const p of peds) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1 && dessus(p)) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, p.down > 0, t * p.sp * 2);
   for (const o of vehicles) if (o.type !== 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10 && dessus(o)) drawCar(o);
-  if (!v && dessus(player)) drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', false, player.step || 0);
-  const bSous = underBuilding(player.x, player.y) ? vis.find(b => player.x > b.x0 && player.x < b.x1 && player.y > b.y0 && player.y < b.y1 && inPoly(player.x, player.y, b.p)) : null;
+  if (!v && dessus(player)) drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0);
   ctx.lineCap = 'round';
   const trainsVus = drawTrains(x0, x1, y0, y1);
   // arbres : couronne en hauteur (fausse perspective), ombre décalée ; peints entre les petits bâtiments (édicules, cabanons) et les grands
@@ -366,7 +423,7 @@ function render() {
   vis.sort((a, b) => Math.hypot(b.cx - cx, b.cy - cy) - Math.hypot(a.cx - cx, a.cy - cy));
   for (const b of [...vis.filter(b => b.h < 9), null, ...vis.filter(b => b.h >= 9)]) { // null : les arbres
     if (!b) { ctx.globalAlpha = 1; drawTrees(); continue; }
-    ctx.globalAlpha = b === bSous ? 0.35 : 1; // immeuble au-dessus du joueur : transparent
+    ctx.globalAlpha = 1;
     if (b.mesh) { drawMesh(b.mesh, P, cx, cy, t); if (b.holes) drawHoles(b, P); continue; }
     const k = H / (H - Math.min(b.h, H * 0.7)), roof = b.p.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
     b.p.forEach((q, i) => {
@@ -382,14 +439,19 @@ function render() {
   }
   ctx.globalAlpha = 1;
 
-  ctx.globalAlpha = 0.35; fantomes(e => !e.sous && underBuilding(e.x, e.y)); ctx.globalAlpha = 1; // passages sous les immeubles
+  ctx.globalAlpha = 0.15; fantomes(e => !e.sous && underBuilding(e.x, e.y)); ctx.globalAlpha = 1; // au loin, on devine à peine qui passe sous les immeubles
+  const ouverts = player.sous ? [] : passages.map(p => [p, passageK(p)]).filter(q => q[1] > 0), dedans = !player.sous && underBuilding(player.x, player.y);
+  for (const [p, k] of ouverts) { // l'immeuble reste plein, seul le couloir s'ouvre : sol, ombre, et ceux qui y passent
+    ctx.save(); ctx.clip(p.path); ctx.globalAlpha = k; ctx.drawImage(S.a, S.x0, S.y0, S.w, S.h); ctx.drawImage(S.b, S.x0, S.y0, S.w, S.h); ctx.fillStyle = 'rgba(20,18,30,0.22)'; ctx.fill(p.path); fantomes(() => true); ctx.restore();
+    ctx.globalAlpha = k; ctx.lineJoin = 'round'; ctx.lineWidth = 0.28; ctx.strokeStyle = 'rgba(25,20,24,0.8)'; ctx.stroke(p.path); ctx.globalAlpha = 1; }
+  drawBord(x0, x1, y0, y1);
   // silhouette du joueur par-dessus les toits, pour ne jamais le perdre dans les ruelles
   const sousArbre = M.trees.some(([x, y, r]) => Math.abs(x - player.x) < r && Math.abs(y - player.y) < r && Math.hypot(x - player.x, y - player.y) < r);
-  ctx.globalAlpha = sousArbre ? 0.15 : player.sous ? 0.3 : 0.45; // sous les feuillages, à peine deviné
-  if (v) drawCar(v); else drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', false, player.step || 0);
+  ctx.globalAlpha = dedans ? 1 : sousArbre ? 0.15 : player.sous ? 0.3 : 0.45; // sous les feuillages, à peine deviné
+  if (v) drawCar(v); else drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0);
   ctx.globalAlpha = 1;
   for (const p of peds) if ((p.fixed || p.hail) && !p.down && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, false, 0);
-  if (opts.nuit) night(cx, cy, x0, x1, y0, y1, P, H, vis);
+  if (nuitFixe ?? opts.nuit) night(cx, cy, x0, x1, y0, y1, P, H, vis, ouverts);
   // ---- écran : enseignes, bulles, interface ----
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (mission?.match) { const m = mission.match; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 54px system-ui'; ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.fillStyle = '#fff'; // score en grand
@@ -397,23 +459,24 @@ function render() {
   let W = innerWidth, Hs = innerHeight; const toS = (x, y) => [(x - cx) * cam.z + innerWidth / 2, (y - cy) * cam.z + innerHeight / 2];
   const lift = (x, y, h) => { const k = H / (H - h); return toS(cx + (x - cx) * k, cy + (y - cy) * k); };
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const pastille = p => opts.icones || p === tg && !hideTg(); // option « icônes » décochée : seule la destination reste
+  const pastille = p => opts.icones && !epure || p === tg && !hideTg(); // option « icônes » décochée : seule la destination reste
   for (const p of places) {
     if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
     const [sx, sy] = lift(p.x, p.y, 10);
     if (pastille(p)) drawBlip(p, sx, sy, p === tg && !hideTg() ? 26 : 18);
   }
   for (const p of [...stops, ...(mission?.match ? [] : tables), ...(VELO ? [VELO] : [])]) if (pastille(p) && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) { const [sx, sy] = toS(p.x, p.y); drawBlip(p, sx, sy, p === tg && !hideTg() ? 26 : 18); }
-  for (const [tr, x, y] of trainsVus) { // étiquette du train : ligne, destination, retard
+  if (!epure) for (const [tr, x, y] of trainsVus) { // étiquette du train : ligne, destination, retard
     const [sx, sy] = toS(x, y), t = `🚆 ${tr.d.n} → ${tr.d.to}${tr.d.delay ? ` (+${tr.d.delay} min)` : ''}${tr.quai ? ' · à quai' : ''}`;
     ctx.font = 'bold 12px system-ui'; const w = ctx.measureText(t).width + 14; box(sx - w / 2, sy - 34, w, 20); ctx.fillStyle = '#fff'; ctx.fillText(t, sx, sy - 24);
   }
-  const moi = player.sayT > 0 ? [{ x: (v || player).x, y: (v || player).y - 4, say: player.say, sayT: player.sayT }] : [];
-  for (const p of [...peds, ...bavards, ...moi]) if (p.sayT > 0 && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) {
-    const [sx, sy] = toS(p.x, p.y); ctx.font = 'bold 13px system-ui'; const ls = wrap(p.say, 230), w = Math.max(...ls.map(l => ctx.measureText(l).width)) + 14, h = 6 + ls.length * 16;
+  const moi = [...vehicles.filter(o => o.tutT > 0).map(o => ({ x: o.x, y: o.y - 2, say: o.type === 'bike' ? 'Dring dring !' : 'Tut-tut !', sayT: 1 })), ...(player.sayT > 0 ? [{ x: (v || player).x, y: (v || player).y - 4, say: player.say, sayT: player.sayT }] : [])];
+  const gros = epure?.gros || 1; // projeté : bulles plus grandes si on veut
+  for (const p of [...peds, ...bavards, ...clients, ...moi]) if (p.sayT > 0 && (!epure || epure.bulles || p.cortege) && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) {
+    let [sx, sy] = toS(p.x, p.y); if (gros > 1) { ctx.save(); ctx.translate(sx, sy); ctx.scale(gros, gros); sx = sy = 0; } ctx.font = 'bold 13px system-ui'; const ls = wrap(p.say, 230), w = Math.max(...ls.map(l => ctx.measureText(l).width)) + 14, h = 6 + ls.length * 16;
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(sx - w / 2, sy - 14 - h, w, h, 8); ctx.fill();
     ctx.beginPath(); ctx.moveTo(sx - 4, sy - 15); ctx.lineTo(sx, sy - 8); ctx.lineTo(sx + 4, sy - 15); ctx.fill();
-    ctx.fillStyle = '#111'; ls.forEach((l, i) => ctx.fillText(l, sx, sy - 14 - h + 11 + i * 16));
+    ctx.fillStyle = '#111'; ls.forEach((l, i) => ctx.fillText(l, sx, sy - 14 - h + 11 + i * 16)); if (gros > 1) ctx.restore();
   }
   // flèche vers la cible
   if (tg && !hideTg()) {
@@ -427,15 +490,20 @@ function render() {
   }
   ctx.textAlign = 'left'; ctx.textBaseline = 'top';
   if (TOUCH) { const U = 0.72; ctx.setTransform(dpr * U, 0, 0, dpr * U, 0, 0); W /= U; Hs /= U; } // téléphone : interface plus petite, la ville reste à l'échelle
+  ui: { // toute l'interface ; en Soirée Léon, rien que les touches, et seulement quand la souris bouge
+  const calme = epure && !ex.on ? performance.now() - bouge : 0; cv.style.cursor = calme > 4000 && !showHelp ? 'none' : '';
+  if (epure && !ex.on) { if (calme < 4000 && !showHelp) { ctx.globalAlpha = Math.min(1, (4000 - calme) / 800); ctx.font = 'bold 13px system-ui'; const t = TOUCH ? '☰ menu' : 'H menu  ·  P réglages de la soirée', w = ctx.measureText(t).width + 24; box(W / 2 - w / 2, 12, w, 28); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(t, W / 2, 20);
+      ctx.font = '11px system-ui'; ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.textAlign = 'right'; ctx.fillText('Carte © OpenStreetMap · Cartoriviera · swisstopo', W - 12, Hs - 22); ctx.textAlign = 'left'; ctx.globalAlpha = 1; } break ui; }
   // panneau en haut à gauche
   box(12, 12, 230, 62);
   ctx.fillStyle = '#ffd23a'; ctx.font = 'bold 20px system-ui'; ctx.fillText(`${money} CHF`, 24, 20);
   ctx.fillStyle = '#ddd'; ctx.font = '13px system-ui';
-  ctx.fillText(v ? `${v.type === 'boat' ? 'Bateau' : v.type === 'bus' ? 'Bus' : v.type === 'bike' ? 'Vélo' : TYPES[v.type].hud || 'Voiture'} · ${Math.round(sp * 3.6)} km/h` : 'À pied', 24, 48);
+  ctx.fillText(v ? `${v.type === 'boat' ? 'Bateau' : v.type === 'bus' ? 'Bus' : v.type === 'bike' ? (v.m === 'cargo' ? 'Vélo cargo' : 'Vélo') : TYPES[v.type].hud || 'Voiture'} · ${Math.round(sp * 3.6)} km/h` : 'À pied', 24, 48);
   ctx.textAlign = 'right'; ctx.fillText(`${deliveries} livraison${deliveries > 1 ? 's' : ''}`, 232, 48); ctx.textAlign = 'left';
-  if (!TOUCH) { let kx = 14; ctx.globalAlpha = 0.75; ctx.textBaseline = 'middle'; // touches utiles, discrètes sous le compteur
-    for (const [k, l] of [['H', 'menu'], ['M', 'carte'], ['E', v ? 'descendre' : 'monter']]) { ctx.fillStyle = 'rgba(18,20,26,0.75)'; ctx.beginPath(); ctx.roundRect(kx, 80, 19, 19, 4); ctx.fill(); ctx.fillStyle = '#ffd23a'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(k, kx + 9.5, 90);
-      ctx.textAlign = 'left'; ctx.font = 'bold 12px system-ui'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.strokeText(l, kx + 24, 90); ctx.fillStyle = '#fff'; ctx.fillText(l, kx + 24, 90); kx += 34 + ctx.measureText(l).width; }
+  if (!TOUCH) { let kx = 14, ky = 80; ctx.globalAlpha = 0.75; ctx.textBaseline = 'middle'; // touches utiles, discrètes sous le compteur : 1re ligne fixe, 2e selon la situation
+    const aide = [['H', 'menu'], ['M', 'carte'], ['C', 'explorer'], null, ['E', v ? 'descendre' : 'monter'], ...(v ? [...(v.type !== 'boat' ? [['Q', leger(v) ? 'sonnette' : 'klaxon']] : []), ['Espace', 'frein']] : [['Maj', 'courir']]), ...(opts.skate && (!v || v.type === 'skate') ? [['K', v ? 'ranger' : 'planche']] : [])];
+    for (const a of aide) { if (!a) { kx = 14; ky += 24; continue; } const [k, l] = a; ctx.font = 'bold 12px system-ui'; const kw = Math.max(19, ctx.measureText(k).width + 10); ctx.fillStyle = 'rgba(18,20,26,0.75)'; ctx.beginPath(); ctx.roundRect(kx, ky, kw, 19, 4); ctx.fill(); ctx.fillStyle = '#ffd23a'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(k, kx + kw / 2, ky + 10);
+      ctx.textAlign = 'left'; ctx.font = 'bold 12px system-ui'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.strokeText(l, kx + kw + 5, ky + 10); ctx.fillStyle = '#fff'; ctx.fillText(l, kx + kw + 5, ky + 10); kx += kw + 15 + ctx.measureText(l).width; }
     ctx.globalAlpha = 1; ctx.textBaseline = 'top'; }
   const PORT = TOUCH && W < Hs; ctx.save(); if (PORT) ctx.translate(0, 138); // téléphone debout : mission et notifs sous le compteur
   // mission
@@ -479,18 +547,19 @@ function render() {
   if (PORT) minimap(W - 132, Hs - 480, 120, tg); else if (TOUCH) minimap(W - 152, 40, 140, tg); else minimap(W - 182, Hs - 182, 170, tg);
   ctx.font = '11px system-ui'; ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.textAlign = 'right';
   ctx.fillText('Carte © OpenStreetMap · Cartoriviera · swisstopo · icônes Maki' + (TOUCH ? '' : (sound.muted ? ' · son coupé (N)' : '')), W - 12, 12); ctx.textAlign = 'left';
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (showMap) bigMap(tg);
   if (showHelp) help();
-  const nv = document.getElementById('nouv'); if (nv) nv.style.display = showHelp ? 'none' : '';
-  if (tc) tc.style.display = showHelp ? 'none' : '', tc.dataset.ex = ex.on ? 1 : '';
-  if (paused && !showHelp) { box(W / 2 - 80, Hs / 2 - 25, 160, 50); ctx.fillStyle = '#fff'; ctx.font = 'bold 22px system-ui'; ctx.textAlign = 'center'; ctx.fillText('Pause', W / 2, Hs / 2 - 12); ctx.textAlign = 'left'; }
+  const nv = document.getElementById('nouv'); if (nv) nv.style.display = showHelp || epure ? 'none' : '';
+  if (tc) tc.style.display = showHelp ? 'none' : '', tc.dataset.ex = ex.on ? 1 : '', tc.dataset.ep = epure ? 1 : '';
+  if (paused === true && !showHelp) { box(W / 2 - 80, Hs / 2 - 25, 160, 50); ctx.fillStyle = '#fff'; ctx.font = 'bold 22px system-ui'; ctx.textAlign = 'center'; ctx.fillText('Pause', W / 2, Hs / 2 - 12); ctx.textAlign = 'left'; }
 }
 function box(x, y, w, h) { ctx.fillStyle = 'rgba(18,20,26,0.78)'; ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); }
 function minimap(x, y, s, tg) {
   const R = 180; // mètres de chaque côté
   ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, s, s, 10); ctx.clip();
-  ctx.fillStyle = '#3a3c40'; ctx.fillRect(x, y, s, s);
+  ctx.fillStyle = BRUME; ctx.fillRect(x, y, s, s);
   const k = s / (2 * R);
   ctx.drawImage(mapC, x + s / 2 - player.x * k, y + s / 2 - player.y * k, GW * k, GH * k);
   for (const p of places) {
@@ -612,19 +681,20 @@ function drawTrains(x0, x1, y0, y1) {
   return vis;
 }
 // ---------- nuit : un quart du temps (cycle de 6 min), lampadaires, phares, vitrines ----------
-let dayT = 0;
+let dayT = 0, nuitFixe = null; // nuitFixe : jour ou nuit imposés (Soirée Léon), null = réglage du menu
 const nightK = () => { const ph = (dayT % 360) / 360; return clamp(Math.min((ph - 0.7) / 0.05, (1 - ph) / 0.05), 0, 1); };
 const lamps = [];
 for (const r of carRoads) if (!r.ug) { let acc = 12, side = 1; for (let i = 1; i < r.p.length; i++) {
   const [ax, ay] = PTS[r.p[i - 1]], [bx, by] = PTS[r.p[i]], l = Math.hypot(bx - ax, by - ay) || 1;
   for (; acc < l; acc += 40, side = -side) { const t = acc / l, o = (r.w / 2 + 0.8) * side; lamps.push([ax + (bx - ax) * t - (by - ay) / l * o, ay + (by - ay) * t + (bx - ax) / l * o]); }
   acc -= l; } }
+for (const tb of terrasses) lamps.push([tb.x, tb.y]); // guirlandes : on y voit clair la nuit
 const sprite = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d')); return c; };
 const glow = sprite(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(0.4, 'rgba(255,255,255,0.7)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
 const warm = sprite(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,200,120,0.9)'); r.addColorStop(1, 'rgba(255,170,80,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
 const cone = sprite(128, 64, g => { const r = g.createLinearGradient(0, 0, 128, 0); r.addColorStop(0, '#fff'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.beginPath(); g.moveTo(0, 26); g.lineTo(128, 0); g.lineTo(128, 64); g.lineTo(0, 38); g.fill(); });
 const nCv = document.createElement('canvas'), nx = nCv.getContext('2d');
-function night(cx, cy, x0, x1, y0, y1, P, H, vis) {
+function night(cx, cy, x0, x1, y0, y1, P, H, vis, ouverts = []) {
   const k = nightK(); if (!k) return;
   if (nCv.width !== cv.width || nCv.height !== cv.height) { nCv.width = cv.width; nCv.height = cv.height; }
   const m = ctx.getTransform(), inV = (x, y, e = 0) => x > x0 - e && x < x1 + e && y > y0 - e && y < y1 + e;
@@ -637,7 +707,7 @@ function night(cx, cy, x0, x1, y0, y1, P, H, vis) {
   if (!player.sous) lights.push(() => nx.drawImage(glow, player.x - 5, player.y - 5, 10, 10));
   for (const f of bavards) if (f.lampion && f.x != null && inV(f.x, f.y)) lights.push(() => nx.drawImage(glow, f.x - 3.2, f.y - 3.2, 6.4, 6.4));
   for (const v of vehicles) if ((v.ai || v === player.inV || v.vx || v.vy) && v.type !== 'boat' && inV(v.x, v.y, 20) && !v.sous && !(underTunnel(v.x + Math.cos(v.a) * v.l / 2, v.y + Math.sin(v.a) * v.l / 2) && !dessus(v))) lights.push(() => {
-    nx.save(); nx.translate(v.x, v.y); nx.rotate(v.a); const L = v.l / 2, s = v.type === 'bike' ? 0.45 : 1;
+    nx.save(); nx.translate(v.x, v.y); nx.rotate(v.a); const L = v.l / 2, s = leger(v) ? 0.45 : 1;
     nx.drawImage(cone, L, -4 * s, 16 * s, 8 * s); nx.restore(); });
   for (const f of lights) f();
   nx.globalCompositeOperation = 'source-over'; nx.globalAlpha = 0.3 * k; // teinte chaude des lampadaires, au sol seulement
@@ -653,5 +723,6 @@ function night(cx, cy, x0, x1, y0, y1, P, H, vis) {
     nx.globalCompositeOperation = 'source-over'; nx.fillStyle = nx.strokeStyle = dark; f(); };
   refill(() => nx.fill('nonzero'));
   refill(() => { nx.lineWidth = 8; nx.lineCap = 'butt'; nx.stroke(railBridges); for (const b of railPonts) if (inV(b.x0, b.y0, 60)) nx.fill(b.path); }); // sous les ponts du train
+  nx.globalCompositeOperation = 'destination-out'; for (const [p, o] of ouverts) { nx.fillStyle = `rgba(0,0,0,${0.55 * o})`; nx.fill(p.path); } nx.globalCompositeOperation = 'source-over'; // couloir ouvert : éclairé
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(nCv, 0, 0); ctx.setTransform(m);
 }

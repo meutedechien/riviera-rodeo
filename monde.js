@@ -257,6 +257,20 @@ function paintMarche(g) { // pavés clairs, « frissons » rappelant la brise du
   g.fillStyle = '#e8d6a6'; g.beginPath(); for (const [s, t] of [[U0, V0 + 15], [U0 + 7, V0 + 15], [U0 + 7, V1 - 20], [U0, V1 - 20]]) g.lineTo(...at(s, t)); g.fill(); // plage
   g.restore();
 }
+function rng(seed) { return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296); }
+// ---------- voies ferrées : ballast de cailloux, traverses, deux rails d'acier (écart 1,44 m) ----------
+const fileDeRails = ls => { const out = new Path2D(); for (const l of ls) for (const d of [-0.75, 0.75]) l.forEach(([x, y], i) => { const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, X = x - (b[1] - a[1]) / n * d, Y = y + (b[0] - a[0]) / n * d; i ? out.lineTo(X, Y) : out.moveTo(X, Y); }); return out; };
+const RAILS = fileDeRails(M.rails), RAILS_PONT = fileDeRails(M.railBridges || []);
+const CAILLOUX = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), R = rng(7); g.fillStyle = '#8b8176'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) { const x = R() * 128, y = R() * 128, s = 1.6 + R() * 2.4, t = ['#a59b8e', '#766c61', '#b5ac9f', '#665d54', '#94836f'][R() * 5 | 0]; g.fillStyle = t; for (const dx of [0, -128, 128]) for (const dy of [0, -128, 128]) { g.beginPath(); g.ellipse(x + dx, y + dy, s, s * 0.7, x, 0, 7); g.fill(); } }
+  const p = g.createPattern(c, 'repeat'); p.setTransform(new DOMMatrix().scale(1 / 20)); return p; })();
+function ballast(g, axe) {
+  g.save(); g.lineJoin = 'round'; g.lineCap = 'butt'; g.setLineDash([]);
+  g.lineWidth = 4.2; g.strokeStyle = '#a0968a'; g.stroke(axe); g.lineWidth = 3.7; g.strokeStyle = CAILLOUX; g.stroke(axe); // talus puis cailloux
+  g.setLineDash([0.28, 0.42]); g.lineWidth = 2.6; g.strokeStyle = '#4d3f34'; g.stroke(axe); g.lineWidth = 2.45; g.setLineDash([0.18, 0.52]); g.lineDashOffset = -0.05; g.strokeStyle = '#7a6552'; g.stroke(axe); // traverses
+  g.restore();
+}
+function railsAcier(g, rails) { g.save(); g.setLineDash([]); g.lineWidth = 0.24; g.strokeStyle = '#4a3a31'; g.stroke(rails); g.lineWidth = 0.11; g.strokeStyle = '#d5dadd'; g.stroke(rails); g.restore(); }
 function paintGround(g, onWater, g2) { // onWater : animation de l'eau, peinte avant les routes pour passer sous les ponts
   g.lineCap = g.lineJoin = 'round';
   g.fillStyle = '#c3bcab'; g.fillRect(0, 0, GW, GH);
@@ -273,6 +287,7 @@ function paintGround(g, onWater, g2) { // onWater : animation de l'eau, peinte a
   if (g2) { g = g2; g.lineCap = g.lineJoin = 'round'; } // cache du rendu : ce qui passe sur l'eau va sur le 2e calque
   g.strokeStyle = '#9cc3d9'; g.lineWidth = 1.2; g.stroke(GROUND.shore);
   g.fillStyle = g.strokeStyle = AREA.pier; g.fill(pierFill); g.lineWidth = 4; g.stroke(pierLine);
+  ballast(g, GROUND.rails); // avant les rues : aux passages à niveau, seul l'acier traverse le bitume
   for (const [c, w, p] of GROUND.foot) { g.strokeStyle = c; g.lineWidth = +w; g.stroke(p); }
   for (const [c, w, p] of GROUND.curb) { g.strokeStyle = c; g.lineWidth = +w; g.stroke(p); }
   for (const [c, w, p] of GROUND.road) { g.strokeStyle = c; g.lineWidth = +w; g.stroke(p); }
@@ -285,12 +300,11 @@ function paintGround(g, onWater, g2) { // onWater : animation de l'eau, peinte a
       g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(b.x, b.y); g.stroke(); }
     for (const [d, a] of [[2.4, 0.2], [1.6, 0.3], [0.8, 0.4]]) { g.strokeStyle = `rgba(16,14,22,${a})`; g.lineWidth = b.w; g.beginPath(); g.moveTo(b.x - b.ux * d, b.y - b.uy * d); g.lineTo(b.x, b.y); g.stroke(); }
     g.strokeStyle = '#8d877c'; g.lineWidth = b.w + 1; g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(b.x + b.ux * 0.6, b.y + b.uy * 0.6); g.stroke(); }
-  const voies = p => { g.setLineDash([0.25, 0.65]); g.lineWidth = 2.6; g.strokeStyle = '#5a4a3a'; g.stroke(p); g.setLineDash([]); g.lineWidth = 2; g.strokeStyle = '#3b3b3e'; g.stroke(p); g.lineWidth = 1.5; g.strokeStyle = '#857b6d'; g.stroke(p); };
-  g.lineCap = 'round'; voies(GROUND.rails); g.lineCap = 'butt';
+  g.lineCap = 'butt'; railsAcier(g, RAILS);
   // ponts du train : le sol normal continue sous les voies, la rue disparaît dessous
   g.lineWidth = 8.5; g.strokeStyle = '#8d877c'; g.stroke(railBridges); g.lineWidth = 0.5; for (const b of railPonts) g.stroke(b.path);
   g.fillStyle = g.strokeStyle = '#c3bcab'; g.lineWidth = 8; g.stroke(railBridges); for (const b of railPonts) g.fill(b.path);
-  voies(railBridges); g.save(); { const c = new Path2D(); for (const b of railPonts) c.addPath(b.path); g.clip(c); } voies(GROUND.rails); g.restore(); g.lineCap = 'round';
+  const voies = (axe, rails) => { ballast(g, axe); railsAcier(g, rails); }; voies(railBridges, RAILS_PONT); g.save(); { const c = new Path2D(); for (const b of railPonts) c.addPath(b.path); g.clip(c); } voies(GROUND.rails, RAILS); g.restore(); g.lineCap = 'round';
   for (const r of carRoads) if (r.br) { // pont routier : parapets puis chaussée, par-dessus les voies
     g.lineCap = 'butt'; g.lineWidth = r.w + 2; g.strokeStyle = '#77736c'; g.stroke(roadPath(r));
     g.lineWidth = r.w; g.strokeStyle = '#505157'; g.stroke(roadPath(r)); g.lineCap = 'round';
@@ -318,7 +332,6 @@ function shade(hex, f) {
 // toits réels (swissBUILDINGS3D) : pans inclinés, murs redessinés depuis les bords libres des pans
 const TILES = ['#b4532f', '#a3472c', '#c26a42', '#9a4a32', '#7e8087', '#6b6d73'], FLAT = ['#9b978f', '#a8a39a', '#8c8a86', '#b0aaa0'];
 const SUN = [-0.4, -0.55, 0.73];
-function rng(seed) { return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296); }
 function inPoly(x, y, p) { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < p[j][0] + (y - p[j][1]) * (p[i][0] - p[j][0]) / (p[i][1] - p[j][1])) c = !c; return c; }
 function roofMesh(b, wall) {
   const R = rng(b.c * 7919 + (b.p[0][0] * 31 | 0) + (b.p[0][1] * 17 | 0)), tile = TILES[(R() * TILES.length) | 0], flat = FLAT[(R() * FLAT.length) | 0];
@@ -330,19 +343,26 @@ function roofMesh(b, wall) {
     return { n, pts, sgn: Math.sign(area) || 1, area: Math.abs(area) / 2, flat: isFlat, z: pts.reduce((s, q) => s + q[2], 0) / pts.length,
       col: shade(isFlat ? flat : tile, clamp(0.45 + 0.65 * lit, 0.35, 1.08)) };
   });
+  const zAt = (pn, x, y) => { const [a] = pn.pts; return a[2] - (pn.n[0] * (x - a[0]) + pn.n[1] * (y - a[1])) / Math.max(0.1, pn.n[2]); };
+  // volumes 3D de 2018 : si le bâtiment a changé depuis (trous dans le toit), on renvoie null et il est dessiné en bloc simple avec ses façades
+  { const xs = b.p.map(q => q[0]), ys = b.p.map(q => q[1]), X = Math.min(...xs), Y = Math.min(...ys), W = Math.max(...xs) - X, D = Math.max(...ys) - Y; let n = 0, ok = 0;
+    for (let i = 0.5; i < 14; i++) for (let j = 0.5; j < 14; j++) { const x = X + W * i / 14, y = Y + D * j / 14; if (inPoly(x, y, b.p)) { n++; if (pans.some(pn => pn.z > 2.5 && inPoly(x, y, pn.pts))) ok++; } }
+    if (ok < n * 0.7) return null; }
   // bords partagés par deux pans (faîtages, noues) : pas de mur dessous
   const key = (a, c) => `${a[0].toFixed(1)},${a[1].toFixed(1)},${a[2].toFixed(0)}|${c[0].toFixed(1)},${c[1].toFixed(1)},${c[2].toFixed(0)}`, seen = new Map();
   for (const pn of pans) pn.pts.forEach((q, i) => { const k = key(q, pn.pts[(i + 1) % pn.pts.length]); seen.set(k, (seen.get(k) || 0) + 1); });
-  const walls = [];
   for (const pn of pans) pn.pts.forEach((q, i) => {
     const r = pn.pts[(i + 1) % pn.pts.length];
     if (seen.has(key(r, q)) || q[2] + r[2] < 1) return;
     const dx = r[0] - q[0], dy = r[1] - q[1], l = Math.hypot(dx, dy) || 1, nx = dy / l * pn.sgn, ny = -dx / l * pn.sgn;
-    walls.push({ q, r, nx, ny, mx: (q[0] + r[0]) / 2, my: (q[1] + r[1]) / 2, col: shade(wall, 0.6 + 0.35 * Math.max(0, nx * LIGHT[0] + ny * LIGHT[1])) });
+    const mx = (q[0] + r[0]) / 2, my = (q[1] + r[1]) / 2, top = (q[2] + r[2]) / 2; let z0 = 0; // le mur part du toit voisin plus bas, ou du sol ; caché par un toit voisin aussi haut : pas de mur
+    for (const o of pans) if (o !== pn && inPoly(mx + nx * 0.4, my + ny * 0.4, o.pts)) z0 = Math.max(z0, zAt(o, mx + nx * 0.4, my + ny * 0.4));
+    if (z0 > top - 0.3) return;
+    (pn.walls ||= []).push({ q, r, nx, ny, mx, my, z0, l, col: shade(wall, 0.6 + 0.35 * Math.max(0, nx * LIGHT[0] + ny * LIGHT[1])) });
   });
   pans.sort((a, c) => a.z - c.z);
   // détails inventés mais plausibles : cheminées (fument parfois), velux, clims, paraboles
-  const deco = [], zAt = (pn, x, y) => { const [a] = pn.pts; return a[2] - (pn.n[0] * (x - a[0]) + pn.n[1] * (y - a[1])) / pn.n[2]; };
+  const deco = [];
   const spot = (pn, high) => {
     const xs = pn.pts.map(q => q[0]), ys = pn.pts.map(q => q[1]); let best = null;
     for (let k = 0; k < 12; k++) {
@@ -363,7 +383,7 @@ function roofMesh(b, wall) {
       if (R() < 0.02) { const s = spot(pn); if (s) deco.push({ t: 'dish', x: s[0], y: s[1], z: s[2] + 0.4 }); }
     }
   }
-  return { pans, walls, deco, zAt };
+  return { pans, deco, zAt };
 }
 const blds = M.buildings.map(b => {
   let p = b.p, area = 0;
@@ -373,9 +393,10 @@ const blds = M.buildings.map(b => {
   const edges = p.map((q, i) => {
     const r = p[(i + 1) % p.length], dx = r[0] - q[0], dy = r[1] - q[1], l = Math.hypot(dx, dy) || 1;
     const nx = dy / l, ny = -dx / l; // normale extérieure
-    return { nx, ny, mx: (q[0] + r[0]) / 2, my: (q[1] + r[1]) / 2, col: shade(wall, 0.6 + 0.35 * Math.max(0, nx * LIGHT[0] + ny * LIGHT[1])) };
+    return { nx, ny, l, mx: (q[0] + r[0]) / 2, my: (q[1] + r[1]) / 2, col: shade(wall, 0.6 + 0.35 * Math.max(0, nx * LIGHT[0] + ny * LIGHT[1])) };
   });
-  return { p, h: b.h, edges, roof: ROOFS[b.c], rim: shade(ROOFS[b.c], 0.7), mesh: b.r && roofMesh(b, wall),
+  const mesh = b.r && roofMesh(b, wall), roof = b.r && !mesh && b.r.every(r => r[2] > 0.97) ? FLAT[b.c % FLAT.length] : ROOFS[b.c]; // toit plat resté sans volume 3D : pas de tuiles
+  return { p, h: b.h, edges, roof, rim: shade(roof, 0.7), mesh,
     cx: xs.reduce((s, v) => s + v, 0) / xs.length, cy: ys.reduce((s, v) => s + v, 0) / ys.length,
     x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
 });
@@ -410,13 +431,13 @@ function nextNode(adj, from, at, line) {
 // reliés par le plus court chemin (sens uniques respectés) ; la boucle aller + retour se referme.
 const busNodes = [...busAdj.keys()];
 function snap(x, y) { let b = null, bd = 10; for (const n of busNodes) { const d = Math.hypot(PTS[n][0] - x, PTS[n][1] - y); if (d < bd) { bd = d; b = n; } } return b; }
-function shortest(a, b) {
+function shortest(a, b, max = 1500) {
   const dist = new Map([[a, 0]]), prev = new Map(), heap = [[0, a]];
   while (heap.length) {
     let mi = 0; for (let i = 1; i < heap.length; i++) if (heap[i][0] < heap[mi][0]) mi = i;
     const [d, u] = heap.splice(mi, 1)[0];
     if (u === b) { const out = [b]; let k = b; while (k !== a) out.unshift(k = prev.get(k)); return [d, out]; }
-    if (d > dist.get(u) || d > 1500) continue;
+    if (d > dist.get(u) || d > max) continue;
     for (const w of busAdj.get(u) || []) {
       const nd = d + Math.hypot(PTS[w][0] - PTS[u][0], PTS[w][1] - PTS[u][1]);
       if (nd < (dist.get(w) ?? Infinity)) { dist.set(w, nd); prev.set(w, u); heap.push([nd, w]); }
@@ -457,3 +478,8 @@ function lanePoint(a, b, off) {
   return [bx - (by - ay) / l * off, by + (bx - ax) / l * off];
 }
 
+// ---------- terrasses de café : tables relevées sur la carte (zone piétonne au nord du Bachibouzouk, trottoir du Bout du Monde), obstacles ----------
+const TERRASSES = [['bachi', [[443, 1938.3], [446.2, 1939.2], [445.6, 1935.6], [449, 1936.6], [448.4, 1933], [451.8, 1933.8]]],
+  ['monde', [[1355.9, 2242.8], [1359, 2244], [1362.1, 2245.2], [1348.2, 2240.8], [1345, 2239.5], [1357.4, 2245.3]]]]
+  .flatMap(([lieu, l]) => l.filter(([x, y]) => walkable(x, y) && !(cell(x, y) & ROAD)).map(([x, y]) => ({ lieu, x, y })));
+for (const { x, y } of TERRASSES) for (const [dx, dy] of [[0, 0], [0.45, 0], [-0.45, 0], [0, 0.45], [0, -0.45]]) grid[(y + dy | 0) * GW + (x + dx | 0)] |= BUILD;

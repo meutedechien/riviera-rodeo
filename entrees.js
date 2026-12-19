@@ -3,6 +3,8 @@
 // ---------- commandes ----------
 const keys = new Set(), TOUCH = matchMedia('(pointer: coarse)').matches;
 const ex = { on: false, x: 0, y: 0, z: 6 };
+let epure = null, bouge = 0; // écran épuré de la Soirée Léon ({ bulles, gros, zoom }) ; dernier mouvement de souris
+addEventListener('pointermove', () => bouge = performance.now());
 let showMap = false, showHelp = true, paused = false, hard = opts.difficile;
 const hideTg = () => (hard || mission?.envie) && !mission?.hint; // mode difficile : flèche cachée tant qu'on n'a pas pris l'indice (I)
 const hintBtn = () => { const b = document.querySelector('#tc [data-k="KeyI"]'); if (b) b.style.display = hard || mission?.envie ? '' : 'none'; };
@@ -23,6 +25,7 @@ addEventListener('keydown', e => {
   if (['KeyE', 'KeyF', 'Enter'].includes(e.code)) toggleVehicle();
   if (e.code === 'KeyM') showMap = !showMap;
   if (e.code === 'KeyH' || e.code === 'Escape' && !showMap) { showHelp = true; return; }
+  if (e.code === 'KeyK') sortirSkate();
   if (e.code === 'KeyN') menuAct('son');
   if (e.code === 'KeyP') paused = !paused;
   if (e.code === 'Escape') showMap = false;
@@ -55,6 +58,7 @@ if (TOUCH) {
     #tc button{width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.4);background:rgba(18,20,26,.6);color:#fff;font:600 13px system-ui;touch-action:none;-webkit-user-select:none;user-select:none}
     #tc .menu{position:absolute;left:calc(10px + env(safe-area-inset-left));top:calc(58px + env(safe-area-inset-top));width:44px;height:44px;pointer-events:auto}
     @media (orientation:portrait){#nouv{bottom:calc(190px + env(safe-area-inset-bottom)) !important;width:calc(100% - 24px) !important;max-height:calc(100% - 280px) !important}}
+    #tc[data-ep="1"] .jeu:not([data-k="Space"]):not([data-k="KeyQ"]){display:none}
     #tc[data-ex="1"] .j,#tc[data-ex="1"] .jeu,#tc:not([data-ex="1"]) .exb{display:none}
   </style><div class="j"><div class="k"></div></div>
   <div class="bs"><button class="jeu" data-k="KeyE">Monter<br>sortir</button><button class="jeu" data-k="Space" data-h>Frein</button>
@@ -80,7 +84,7 @@ if (TOUCH) {
 }
 
 function honk() {
-  sound.horn();
+  leger(player.inV) ? sound.tut(true) : sound.horn();
   const v = player.inV;
   for (const p of peds) if (!p.down && Math.hypot(p.x - v.x, p.y - v.y) < 16) {
     const a = Math.atan2(p.y - v.y, p.x - v.x);
@@ -98,6 +102,7 @@ function nearVehicle() { // véhicule à portée du joueur à pied (le plus proc
   return best;
 }
 function toggleVehicle() {
+  if (player.down > 0) return; // encore par terre
   const v = player.inV;
   if (v) {
     const c = Math.cos(v.a), s = Math.sin(v.a);

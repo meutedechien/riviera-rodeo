@@ -148,7 +148,7 @@ class Taxi extends Mission { // un client à prendre au bord de la route, voitur
   get libelleFin() { return 'Course terminée'; }
   pret() {
     const v = player.inV;
-    if (!v || v.type === 'bike' || v.type === 'boat') { if (!this.warned) { this.warned = 1; banner('Pas à pied ni à vélo ! Viens avec une voiture.', this.app); } return false; }
+    if (!v || leger(v) || v.type === 'boat') { if (!this.warned) { this.warned = 1; banner('Pas à pied ni à vélo ! Viens avec une voiture.', this.app); } return false; }
     return Math.hypot(v.vx, v.vy) <= 3;
   }
   prise() { peds.splice(peds.indexOf(this.taxi), 1); super.prise(); }
@@ -303,7 +303,11 @@ function pongPoint(me, why) {
   if (why) say(mission.op, why, 1.2);
   if (m.me < 3 && m.op < 3) return;
   const win = m.me === 3, gain = win ? 80 + 10 * (3 - m.op) : 0; money += gain; if (win) deliveries++;
+  const op = mission.op, cadeau = win && !opts.skate;
   pongEnd(win ? 'Bien joué, revanche un jour !' : 'Hé hé, entraîne-toi !', win ? `Gagné ${m.me}–${m.op} ! +${gain} CHF` : `Perdu ${m.me}–${m.op}. Pas de sous, mais l'honneur est sauf.`);
+  if (cadeau) { // première victoire : l'adversaire offre sa planche, gardée d'une partie à l'autre
+    opts.skate = true; saveOpts(); poserSkate(); say(op, 'Tiens, prends ma planche à roulettes !', 5);
+    banner(`Planche à roulettes débloquée ! ${TOUCH ? 'Menu : sortir ou ranger ma planche.' : 'K : la sortir ou la ranger.'}`, 'Ping-pong'); }
   win ? sound.win() : sound.fail();
 }
 function pongEnd(mot, notif) { // fin du match : on s'écarte de la table et on reprend la course en cours
@@ -322,8 +326,8 @@ const spotAt = (x, y, n, a, icon, col) => { const s = nearest(x, y, walkable, 60
 const NESTLE = [spotAt(...(((M.addr || []).find(a => a[2] === 'Avenue Nestlé 55')) || geoXY(46.4636, 6.8366)), 'Nestlé (siège)', 'Avenue Nestlé 55', 'industry', '#5b6f82'),
   spotAt(...geoXY(46.45648, 6.85541), 'Nestlé (Entre-Deux-Villes)', 'La Tour-de-Peilz', 'industry', '#5b6f82')].filter(Boolean);
 const garePt = () => { const [x, y] = GARE.split(',').map(Number); return spotAt(x, y + 10, 'la gare', 'Place de la Gare', 'rail', '#d8232a'); };
-// Vélocité, les coursiers à vélo (rue Louis-Meyer 7) : une pause au bureau toutes les 3 livraisons
-const VELO = (() => { const a = (M.addr || []).find(a => a[2] === 'Rue Louis-Meyer 7'); return a && spotAt(a[0], a[1], 'Vélocité', 'Rue Louis-Meyer 7', 'bicycle', '#ff8a1f'); })();
+// Vélocité, les coursiers à vélo (rue Louis-Meyer 7, entrée côté rue des Jardins) : une pause au bureau toutes les 3 livraisons
+const VELO = (() => { const a = (M.addr || []).find(a => a[2] === 'Rue Louis-Meyer 7'); return a && spotAt(PORTE_VELO[0] - 1.8, PORTE_VELO[1] - 1, 'Vélocité', 'Rue Louis-Meyer 7, entrée rue des Jardins', 'bicycle', '#ff8a1f'); })();
 let pauseAt = 0;
 const kinds = re => places.filter(p => re.test(p.k) || re.test(p.n));
 function special(kind) { // missions à thème ; renvoie false si la ville n'a pas ce qu'il faut
@@ -341,7 +345,7 @@ function special(kind) { // missions à thème ; renvoie false si la ville n'a p
   return false;
 }
 function newMission(want) {
-  if (!want && VELO && deliveries - pauseAt >= 3) { pauseAt = deliveries; mission = new Pause({ from: VELO, to: VELO, item: '', kind: 'pause', txt: ['Pause au bureau Vélocité (rue Louis-Meyer 7)', ''] });
+  if (!want && VELO && deliveries - pauseAt >= 3) { pauseAt = deliveries; mission = new Pause({ from: VELO, to: VELO, item: '', kind: 'pause', txt: ['Pause au bureau Vélocité (entrée rue des Jardins)', ''] });
     return banner('Bien roulé ! Passe au bureau pour une pause, il y a du café.', 'Vélocité'); }
   if (!want) { const r = Math.random(); for (const [k, p] of [['nestle', 0.07], ['art', 0.07], ['scene', 0.07], ['fleurs', 0.06]]) { if (r < p) { if (special(k)) return; break; } } }
   if (want === 'envie') { newEnvie(); return; }
@@ -360,7 +364,7 @@ function newMission(want) {
   banner(`Nouvelle course : ${mission.txt[0][0].toLowerCase() + mission.txt[0].slice(1)}.`, mission.app);
 }
 function missionTarget() { // en voiture on vise le bord de la route, à pied ou à vélo la porte
-  const t = mission && mission.cible(); if (t?.pied) [t.tx, t.ty] = player.inV && player.inV.type !== 'bike' ? t.auto : t.pied; return t;
+  const t = mission && mission.cible(); if (t?.pied) [t.tx, t.ty] = player.inV && !leger(player.inV) ? t.auto : t.pied; return t;
 }
 function stepMission(dt) {
   if (!mission) { if ((missionWait -= dt) <= 0) newMission(); return; }
@@ -407,6 +411,7 @@ const sound = (() => {
       eng.o.frequency.setTargetAtTime((boat ? 35 : 45) + (speed % 9) * 4 + speed * 2.5, t, 0.08);
     },
     horn: () => tone([392, 466], 0.4, 'square', 0.04),
+    tut: velo => velo ? tone([2100, 2100, 2100], 0.12, 'sine', 0.05, 0.13) : tone([415, 415], 0.16, 'square', 0.05, 0.24), // tut-tut d'une voiture bloquée, dring d'un vélo
     crash: v => noise(0.35, Math.min(0.4, v / 30)),
     step: () => noise(0.045, 0.05),
     pickup: () => tone([660, 880], 0.15, 'square', 0.04, 0.08),

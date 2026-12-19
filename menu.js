@@ -4,6 +4,7 @@
 const ACCUEIL = [
   { id: 'jouer', t: () => (started ? '▶  Reprendre la partie' : '▶  Jouer') },
   { id: 'explore', t: () => '🔎  Explorer la ville librement' },
+  { id: 'skate', si: () => opts.skate, t: () => player.inV?.type === 'skate' ? '🛹  Ranger ma planche' : '🛹  Sortir ma planche' + (TOUCH ? '' : ' (touche K)') }, // n'apparaît qu'une fois gagnée
   { id: 'reglages', t: () => '⚙  Réglages' },
   ...(window.PUBLIC ? [] : [{ id: 'journal', t: () => '📰  Nouveautés à essayer' }]), // version publique : pas de relecture
   { id: 'avis', t: () => '💬  Commenter le jeu, signaler un bug' },
@@ -22,11 +23,25 @@ const MAIN_MENU = [
 ];
 const archive = j => { if (!j.go) return false; const r = revue()[slug(j.t().replace(/^\S+ · /, ''))]; return j.rem === 0 || r?.v === 'ok' && !r.txt?.trim(); }; // validée sans commentaire, ou remplacée par une V2
 let sel = 0, started = false, showKeys = false, menuRows = [], page = 0;
-const L = () => page === 1 ? JOURNAL.filter(j => !archive(j)) : page === 2 ? MAIN_MENU : ACCUEIL;
+const L = () => page === 1 ? JOURNAL.filter(j => !archive(j)) : page === 2 ? MAIN_MENU : ACCUEIL.filter(a => !a.si || a.si());
 // journal des modifications : chaque ligne place le joueur là où on peut voir la nouveauté
 const tpFoot = (x, y) => { if (mission?.match) mission = mission.prev || null; if (player.inV) player.inV = null; const s = nearest(x, y, walkable, 40) || [x, y]; player.x = s[0]; player.y = s[1]; cam.x = s[0]; cam.y = s[1]; ex.on = false; };
 const tpExplore = (x, y, z) => { if (mission?.match) mission = mission.prev || null; ex.on = true; Object.assign(ex, { x, y, z }); };
 const JOURNAL = [
+  ['19/12', 'Soirée Léon : écran épuré pour projeter, P ouvre les réglages (commentaires, vue, circulation, pilote automatique)', 'soiree', () => menuAct('leon'), 'un mode épuré pour montrer la soirée à l’écran'],
+  ['19/12', 'Passages sous les immeubles : seul le couloir s’ouvre, l’immeuble reste plein', 'monde', () => { const p = passages.find(p => p.r.n === 'Ruelle de l\'Ancien Port') || passages[0]; tpFoot(...xy(p.r.p[0])); banner('Entre dans le passage, juste à côté.'); }, 'passages sous les immeubles : à revoir'],
+  ['19/12', 'Aide à l’écran : klaxon, frein, courir, explorer, planche', 'rendu', () => banner('Monte dans un véhicule : les touches affichées changent.'), 'rajoute l’aide klaxonne et autre'],
+  ['19/12', 'Tunnels : véhicules et passants encore plus transparents', 'rendu', () => tpFoot(738, 1672), 'encore plus transparent les véhicules dessous'],
+  ['19/12', 'Vélocité : entrée rue des Jardins, avec les vélos garés devant', 'vehicules', () => tpFoot(VELO.tx, VELO.ty), 'le bureau de Vélocité donne sur la rue des Jardins'],
+  ['19/12', 'Terrasses du Bachibouzouk et du Bout du Monde : ça trinque', 'pietons', () => { const b = terrasses.filter(t => Math.hypot(t.x - player.x, t.y - player.y) > 60); const t = pick(b); tpFoot(t.x + 1.5, t.y + 1.5); }],
+  ['19/12', 'Ping-pong : la première victoire débloque une planche à roulettes', 'missions', () => { const tb = [...tables].sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; tpFoot(tb.x - Math.cos(tb.rot) * 3.5, tb.y - Math.sin(tb.rot) * 3.5); }],
+  ['19/12', 'Soirée Léon : on choisit jour ou nuit', 'soiree', () => menuAct('leon'), 'dans le simulateur de la soirée Léon, on peut choisir jour ou nuit'],
+  ['19/12', 'Bord de carte : la ville se perd dans la brume', 'rendu', () => tpExplore(GW - 60, GH * 0.4, 5), 'c’est un peu brutal, la fin de la carte'],
+  ['19/12', 'Astra Hotel et 220 autres bâtiments : façades et bords de toit', 'monde', () => tpExplore(765, 1790, 9), 'le toit se confond, il n’y a pas de façade à l’hôtel Astra'],
+  ['19/12', 'Voies ferrées : cailloux, traverses et vrais rails', 'monde', () => { const [x, y] = GARE.split(',').map(Number); tpExplore(x, y, 14); }, 'le revêtement des rails est une espèce de gris'],
+  ['19/12', 'Voiture bloquée : tut-tut, puis elle nous renverse', 'simulation', () => { const c = vehicles.filter(v => v.ai && v.type === 'car').sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (c) tpFoot(c.x + Math.cos(c.a) * 12, c.y + Math.sin(c.a) * 12); banner('Reste devant la voiture sans bouger.'); }],
+  ['19/12', 'Vélos cargo : enfants, colis, légumes ou chien dans la caisse', 'vehicules', () => { const c = vehicles.filter(v => v.m === 'cargo' && !v.ai).sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (c) tpFoot(c.x + 1.5, c.y); }],
+  ['19/12', 'Plus de cortège par défaut ; hors Soirée Léon, il parle de manifs', 'soiree', () => { banner('Personne derrière toi. Pour un cortège : touche V, puis « Qui court derrière ? ».'); }, 'par défaut, pas de cortège ; hors Soirée Léon, il parle de manifs, pas de boire des verres'],
   ['19/12', 'Vélos dans les ruelles : on glisse le long des murs au lieu de se coincer', 'simulation', () => { const r = M.roads.find(r => r.n === 'Passage des Pionnières'); if (r) tpFoot(...xy(r.p[0])); }, 'ça bloque dans le passage des Pionnières'],
   ['19/12', 'Réglages : masquer les icônes des boutiques', 'menu', () => { menuAct('icones'); banner(opts.icones ? 'Icônes affichées.' : 'Icônes masquées. Pour les remettre : H, Réglages.', 'Vélocité'); }],
   ['19/12', 'Monter dans une voiture (E) ne fige plus le jeu', 'entrees', () => { const c = vehicles.filter(v => v.ai && v.type === 'car').sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (c) tpFoot(c.x + 3, c.y); }, 'le jeu fige quand j’appuie sur E'],
@@ -35,8 +50,8 @@ const JOURNAL = [
   ['19/12', 'Livraisons : moins de camions, colis au hasard et éparpillés', 'vehicules', () => { const c = vehicles.filter(v => v.livre).sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (c) tpFoot(c.x + 5, c.y + 3); }, 'moins de camions, des colis en nombre aléatoire et plus dispersés'],
   ['19/12', 'Nouveautés : les validées s’archivent, tes réclamations portent un V2', 'menu', () => {}],
   ['19/12', 'Arrivée reconnue devant la porte, dans la cour ou au bord de la route (Le Rubis)', 'missions', () => { const p = places.find(p => p.n === 'Le Rubis'); mission = new Livraison({ from: p, to: pick(places), item: 'une tarte maison', criT: 4, txt: ['Va chercher une tarte maison chez « Le Rubis »', 'Livre la tarte'] }); tpFoot(p.pied[0] + 14, p.pied[1] - 6); }, 'devant le restaurant, ça ne marchait pas'],
-  ['19/12', 'Touches utiles affichées sous le compteur (H menu)', 'rendu', () => {}, 'la touche du menu doit s’afficher discrètement dans un coin'],
-  ['19/12', 'Tunnels : voitures et passants en transparence, sans phares', 'rendu', () => tpFoot(738, 1672), 'véhicules et piétons en transparence dans les tunnels, pas de phares'],
+  ['19/12', 'Touches utiles affichées sous le compteur (H menu)', 'rendu', () => {}, 0],
+  ['19/12', 'Tunnels : voitures et passants en transparence, sans phares', 'rendu', () => tpFoot(738, 1672), 0],
   ['19/12', 'Stade de Copet : la vraie piste, d\'après la photo aérienne', 'monde', () => tpExplore(1205, 892, 4.6), 'va voir la vraie forme de ce terrain'],
   ['19/12', 'Ping-pong en 3 points', 'missions', () => { const t = [...tables].sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (t) { t.cool = 0; tpFoot(t.x + 4, t.y); } }, 'le score doit aller jusqu’à 3'],
   ['19/12', 'Défi musée : tous les musées, et rien que les musées', 'missions', () => { mission = null; newEnvie(ENVIES.findIndex(e => /musée/.test(e[1]))); const p = places.find(p => /appareil photo/.test(p.n)); tpFoot(p.pied[0] + 25, p.pied[1] + 15); }, 'le musée de l’appareil photo n’est pas accepté, une petite galerie oui'],
@@ -55,7 +70,7 @@ const JOURNAL = [
   ['18/12', 'Jeu plus fluide (sol en cache, collisions allégées)', 'rendu', () => banner('Roule un peu en ville : ça ne doit plus saccader.', 'Vélocité')],
   ['18/12', 'Cyclistes : les bras sur le guidon', 'rendu', () => { const b = vehicles.filter(v => v.type === 'bike' && v.ai).sort((a, c) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(c.x - player.x, c.y - player.y))[0]; if (b) tpFoot(b.x + 4, b.y + 4); }],
   ['18/12', 'Tunnels opaques : on passe dessous comme sous les arbres', 'rendu', () => { const r = M.roads.find(r => r.ug && r.n === 'Avenue de Gilamont') || M.roads.find(r => r.ug); if (r) { const [ax, ay] = xy(r.p[0]), [bx, by] = xy(r.p[r.p.length - 1]); tpFoot((ax + bx) / 2, (ay + by) / 2); } }],
-  ['18/12', 'Immeuble transparent quand on passe dessous', 'rendu', () => { const r = M.roads.find(r => r.tu && r.car) || M.roads.find(r => r.tu); if (!r) return; const [x, y] = xy(r.p[0]); let b = null, bd = 1e9; for (let i = 0; i < grid.length; i++) if (grid[i] & UB) { const d = Math.hypot(i % GW - x, (i / GW | 0) - y); if (d < bd) { bd = d; b = [i % GW + 0.5, (i / GW | 0) + 0.5]; } } tpFoot(...(b || [x, y])); }],
+  ['18/12', 'Immeuble transparent quand on passe dessous', 'rendu', () => { const r = M.roads.find(r => r.tu && r.car) || M.roads.find(r => r.tu); if (!r) return; const [x, y] = xy(r.p[0]); let b = null, bd = 1e9; for (let i = 0; i < grid.length; i++) if (grid[i] & UB) { const d = Math.hypot(i % GW - x, (i / GW | 0) - y); if (d < bd) { bd = d; b = [i % GW + 0.5, (i / GW | 0) + 0.5]; } } tpFoot(...(b || [x, y])); }, 0],
   ['18/12', 'Notifications : Hubert Mange, Ding Dông, Taxi Charlotte', 'missions', () => { mission = null; newMission(); }],
   ['18/12', 'Indice : la flèche reste affichée', 'entrees', () => { if (!hard) { hard = opts.difficile = true; hintBtn(); } mission = null; newMission(); banner('Appuie deux fois sur I : la flèche doit rester.', 'Vélocité'); }, 'quand on réappuie, ça disparaît'],
   ['18/12', 'Missions réécrites en classes (rien ne doit changer)', 'missions', () => { mission = null; newMission(); }],
@@ -72,7 +87,7 @@ const JOURNAL = [
   ['18/12', 'Nouveau point de départ', 'monde', () => tpFoot(M.start[0], M.start[1])],
   ['18/12', 'Bois et jardins (coteau des Bosquets, Nestlé)', 'monde', () => tpExplore(...geoXY(46.4655, 6.8475), 3)],
   ['18/12', 'Ponts du train au-dessus des routes (Gilamont)', 'rendu', () => { const b = railPonts.sort((a, c) => Math.hypot(a.x0 - 800, a.y0 - 1700) - Math.hypot(c.x0 - 800, c.y0 - 1700))[0]; if (b) tpExplore((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 7); }],
-  ['18/12', 'Passages sous les immeubles', 'monde', () => { const r = M.roads.find(r => r.tu && r.car) || M.roads.find(r => r.tu); if (r) tpFoot(...xy(r.p[0])); }],
+  ['18/12', 'Passages sous les immeubles', 'monde', () => { const r = M.roads.find(r => r.tu && r.car) || M.roads.find(r => r.tu); if (r) tpFoot(...xy(r.p[0])); }, 0],
   ['18/12', 'Garage : bouton « modifier » et voiture visible à côté du panneau', 'vehicules', () => JOURNAL.find(j => /Garage : couleur/.test(j.t()))?.go()],
   ['18/12', 'Mode difficile : indice (I) qui rend la flèche, +60 % sans indice', 'missions', () => { if (!opts.difficile) menuAct('difficile'); }, 0],
   ['18/12', 'Les passant·es parlent du lac, de la météo et du coucher du soleil', 'pietons', () => { newsBag = [...LIVE]; newsT = 0; }],
@@ -163,6 +178,7 @@ function menuAct(id) {
     ex.on = showHelp ? true : !ex.on; Object.assign(ex, { x: cam.x, y: cam.y, z: Math.min(cam.z, 6) }); showHelp = false; started = true; page = 0;
     return banner(ex.on ? (TOUCH ? 'Exploration : glisse pour bouger, pince pour zoomer' : 'Exploration : flèches ou souris pour bouger, molette pour zoomer, C pour revenir') : 'Retour au jeu');
   }
+  if (id === 'skate') { showHelp = false; started = true; ex.on = false; return sortirSkate(); }
   if (id === 'commandes') { showKeys = !showKeys; return; }
   opts[id] = !opts[id]; saveOpts();
   if (id === 'son' && sound.muted === opts.son) sound.toggle();

@@ -50,6 +50,13 @@ function ahead(v, ox, oy, range, half) {
   const rx = ox - v.x, ry = oy - v.y, c = Math.cos(v.a), s = Math.sin(v.a), al = rx * c + ry * s;
   return al > 0 && al < range && Math.abs(-rx * s + ry * c) < half;
 }
+function renverse(v) { // une voiture bloquée force le passage : on tombe, on se relève
+  const b = player.inV; if (player.down > 0 || b && !leger(b)) return;
+  if (b) { b.vx = v.vx * 0.5; b.vy = v.vy * 0.5; player.inV = null; }
+  const c = Math.cos(v.a), s = Math.sin(v.a), k = -(player.x - v.x) * s + (player.y - v.y) * c >= 0 ? 1 : -1; // projeté sur le côté, hors de ses roues
+  player.down = 2.2; player.dx = c * 3 - s * 6 * k; player.dy = s * 3 + c * 6 * k; player.spin = 8 * k;
+  player.say = pick(['Aïe !', 'Non mais ça va pas ?!', 'Chauffard !', 'Mes lunettes !']); player.sayT = 2.5; shake = Math.max(shake, 0.6); sound.crash(6);
+}
 let aiNo = 0;
 function aiStep(v, dt) {
   const ai = v.ai;
@@ -67,7 +74,8 @@ function aiStep(v, dt) {
   v.a += clamp(da, -2.4 * dt, 2.4 * dt);
   let want = TYPES[v.type].cruise * (Math.abs(da) > 0.5 ? 0.4 : 1);
   const range = v.l / 2 + 5 + ai.sp * 0.7;
-  let blocked = false;
+  let blocked = false, moi = false; // moi : c'est le joueur qui bouche la rue
+  if (ai.force > 0) { ai.force -= dt; want = Math.min(want, player.inV && !leger(player.inV) ? 2 : 5); } // elle passe quand même ; un gros véhicule est poussé doucement
   if (ai.ghost > 0) ai.ghost -= dt;
   else {
     for (const o of vehicles) {
@@ -75,12 +83,19 @@ function aiStep(v, dt) {
       const frole = o !== player.inV && (o.ai ? Math.abs(angDiff(v.a, o.a)) > 2.5 : !o.vx && !o.vy); // garée ou en sens inverse : on la frôle, on ne s'arrête que si elle est vraiment sur la voie
       if (ahead(v, o.x, o.y, range + o.l / 2, frole ? (v.w + o.w) / 2 + 0.1 : 2 + o.w / 2)) {
         if (o.ai && (o.ai.no ||= ++aiNo) > (ai.no ||= ++aiNo) && ahead(o, v.x, v.y, range + v.l / 2, 2 + v.w / 2)) continue; // elles se bloquent l'une l'autre : une seule cède
-        blocked = true; break; }
+        blocked = true; moi = o === player.inV; break; }
     }
-    if (!blocked && !player.inV && ahead(v, player.x, player.y, range, 2)) blocked = true;
+    if (!blocked && !player.inV && !(player.down > 0) && ahead(v, player.x, player.y, range, 2)) blocked = moi = true;
     if (!blocked) for (const p of peds) if (!p.down && ahead(v, p.x, p.y, range, v.w / 2 + 0.4)) { blocked = true; break; }
   }
-  if (blocked) { want = 0; if ((ai.stuck += dt) > 2) { ai.ghost = 2.5; ai.stuck = 0; } } else ai.stuck = 0;
+  if (!blocked) ai.stuck = ai.tut = 0;
+  else { want = 0; ai.stuck += dt;
+    if (moi && !ex.on && !mission?.match) { // tut-tut au bout de 2,5 s, encore à 4,5 s, puis elle fonce
+      if (player.inV && Math.hypot(player.inV.vx, player.inV.vy) > 1.5) ai.stuck = ai.tut = 0; // on roule devant elle : elle suit
+      else if (ai.stuck > 2.5 + 2 * (ai.tut || 0) && (ai.tut || 0) < 2) { ai.tut = (ai.tut || 0) + 1; sound.tut(v.type === 'bike'); v.tutT = 0.9; }
+      else if (ai.stuck > 6) { ai.ghost = ai.force = 4; ai.stuck = ai.tut = 0; }
+    } else if (ai.stuck > 2) { ai.ghost = 2.5; ai.stuck = 0; } }
+  if (v.tutT > 0) v.tutT -= dt;
   ai.sp += clamp(want - ai.sp, -14 * dt, 4 * dt);
   v.vx = Math.cos(v.a) * ai.sp; v.vy = Math.sin(v.a) * ai.sp;
   v.x += v.vx * dt; v.y += v.vy * dt;
@@ -107,6 +122,7 @@ function collideVehicles() { // tri sur x puis balayage : on ne compare que les 
       if (pen > 0 && (!best || pen > best.pen)) best = { pen, nx: d ? dx / d : 1, ny: d ? dy / d : 0 };
     }
     if (!best) continue;
+    if (player.inV && (a === player.inV && b.ai?.force > 0 || b === player.inV && a.ai?.force > 0) && leger(player.inV)) { renverse(a === player.inV ? b : a); continue; }
     const ma = a.l * a.w, mb = b.l * b.w, { pen, nx, ny } = best;
     const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
     if (rel < 0) {
@@ -216,8 +232,12 @@ function update(dt) {
     for (const p of peds) if (!p.fixed && !p.hail && Math.hypot(p.x - player.x, p.y - player.y) > 280) placePed(p, player); }
   collideVehicles();
   garageCheck(v);
-  if (v) { player.x = v.x; player.y = v.y; }
-  else {
+  if (player.inV) { player.x = player.inV.x; player.y = player.inV.y; }
+  else if (player.down > 0) {
+    player.down -= dt; player.spin *= 1 - 3 * dt; player.a += player.spin * dt;
+    const nx = player.x + player.dx * dt, ny = player.y + player.dy * dt; if (walkable(nx, ny)) { player.x = nx; player.y = ny; } else player.dx = player.dy = 0;
+    player.dx *= 1 - 4 * dt; player.dy *= 1 - 4 * dt;
+  } else {
     const st = ctl && stick && stick.m > 0.2, mx = st ? stick.x : steer, my = st ? stick.y : ctl ? (down('KeyS', 'ArrowDown') ? 1 : 0) - (down('KeyW', 'ArrowUp') ? 1 : 0) : 0;
     if (mx || my) {
       const sp = down('ShiftLeft', 'ShiftRight') ? 7 : 4, l = Math.hypot(mx, my);
@@ -230,10 +250,12 @@ function update(dt) {
     }
     for (const o of vehicles) if (Math.abs(o.x - player.x) < 8 && Math.abs(o.y - player.y) < 8) for (const [cx, cy] of circles(o)) { // on ne traverse pas les voitures
       const dx = player.x - cx, dy = player.y - cy, d = Math.hypot(dx, dy), m = o.w / 2 + 0.35;
+      if (d < m + 0.3 && o.ai?.force > 0 && o.type !== 'bike') { renverse(o); break; }
       if (d < m && d > 0 && walkable(cx + dx / d * m, cy + dy / d * m)) { player.x = cx + dx / d * m; player.y = cy + dy / d * m; }
     }
   }
   for (const p of peds) pedStep(p, dt);
+  terrasseStep(dt);
   pongNear();
   if (opts.bulles && (newsT -= dt) <= 0) { // de temps en temps, un passant commente l'actualité
     newsT = rnd(14, 26);
@@ -242,7 +264,7 @@ function update(dt) {
   }
   stepMission(dt);
   const sp = v ? Math.hypot(v.vx, v.vy) : 0;
-  sound.engine(!!v && v.type !== 'bike', sp, v && v.type === 'boat');
+  sound.engine(!!v && !leger(v), sp, v && v.type === 'boat');
   if ((streetT -= dt) <= 0) { streetName = currentStreet(); streetT = 0.4; }
   if (player.sayT > 0) player.sayT -= dt;
   for (const n of notifs) { n.T -= dt; n.age += dt; } while (notifs.length && notifs.at(-1).T <= 0) notifs.pop(); shake *= 1 - 5 * dt;
