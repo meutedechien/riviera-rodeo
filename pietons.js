@@ -1,0 +1,79 @@
+'use strict';
+// Riviera Rodéo — piétons (partie 3/8, voir CLAUDE.md)
+// ---------- piétons ----------
+const SHIRTS = ['#d8402f', '#2f6fd2', '#e8c42a', '#3ba55c', '#8d4fd1', '#f0f0ec', '#26272b', '#e07b28', '#d86fa8'];
+const SKINS = ['#f1c9a5', '#d9a77e', '#b07a52', '#7d5136'];
+const peds = [];
+function placePed(p, farFrom, near = farFrom) {
+  for (let k = 0; k < 200; k++) {
+    const [a, b] = pick(footEdges), [x, y] = lanePoint(b, a, -pedOff(p, a, b));
+    if (farFrom && Math.hypot(x - farFrom.x, y - farFrom.y) < 90) continue;
+    if (near && k < 190 && Math.hypot(x - near.x, y - near.y) > 220) continue;
+    if (!walkable(x, y)) continue;
+    Object.assign(p, { x, y, from: a, to: b, down: 0, dodge: 0 });
+    return true;
+  }
+  return false;
+}
+function pedOff(p, a, b) { const r = edgeRoad.get(a + ',' + b); return r.car ? (r.w / 2 + 1.1) * p.side : p.lat; }
+function newPed(x, y) {
+  return { x, y, a: 0, side: Math.random() < 0.5 ? 1 : -1, lat: rnd(-0.6, 0.6), sp: rnd(1.1, 1.7), shirt: pick(SHIRTS), skin: pick(SKINS),
+    down: 0, dodge: 0, dx: 0, dy: 0, spin: 0, say: '', sayT: 0, from: null, to: null };
+}
+for (let n = 0; n < 80; n++) { const p = newPed(0, 0); if (placePed(p, null, player)) peds.push(p); }
+{ // devant Génio Délices (rue du Léman 3) : un gars qui dit salut à chaque passage
+  const g = M.pois.find(p => /geniodelices/i.test(p.n));
+  if (g) { g.n = 'Génio Délices'; // sur la rue, juste devant la porte : point de rue le plus proche, puis on recule vers la boutique
+    // à l'angle rue du Léman / rue du Lac : sur le trottoir, dans le coin côté boutique
+    const P = M.pts, ix = i => M.roads.filter(r => r.n === i).flatMap(r => r.p);
+    const L = ix('Rue du Léman'), C = new Set(ix('Rue du Lac')), k = L.filter(i => C.has(i)).sort((a, b) => Math.hypot(P[a][0] - g.x, P[a][1] - g.y) - Math.hypot(P[b][0] - g.x, P[b][1] - g.y))[0];
+    let s = null;
+    if (k != null) { const [cx, cy] = P[k], u = (x, y) => { const d = Math.hypot(x - cx, y - cy) || 1; return [(x - cx) / d, (y - cy) / d]; };
+      const dir = (pts) => pts.filter(i => i !== k && Math.hypot(P[i][0] - cx, P[i][1] - cy) < 60).map(i => u(...P[i])).sort((a, b) => (b[0] * (g.x - cx) + b[1] * (g.y - cy)) - (a[0] * (g.x - cx) + a[1] * (g.y - cy)))[0];
+      const a = dir(L), b = dir([...C]);
+      if (a && b) { const x = cx + a[0] * 4.5 + b[0] * 5, y = cy + a[1] * 4.5 + b[1] * 5; s = walkable(x, y) ? [x, y] : nearest(x, y, walkable, 6); } }
+    s = s || nearest(g.x, g.y, onRoad, 30) || nearest(g.x, g.y, walkable, 15);
+    if (s) { const d = k != null ? 0 : Math.hypot(g.x - s[0], g.y - s[1]) || 1; for (let k = 0.5; k < Math.min(d, 4); k += 0.5) { const x = s[0] + (g.x - s[0]) / d * k, y = s[1] + (g.y - s[1]) / d * k; if (!walkable(x, y)) break; s = [x, y]; }
+      peds.push(Object.assign(newPed(s[0], s[1]), { fixed: true, home: s, shirt: '#e2462f', a: Math.PI / 2, near: false })); } }
+}
+const say = (p, t, d = 2.2) => { p.say = t; p.sayT = d; };
+// ponytail: actualité tapée à la main (recherche du 18/12/2026, RTS, Le Courrier, Radio Lac, agendas) ; à rafraîchir de temps en temps
+// Vibiscum (recherche du 18/12/2026) : festival en faillite en 2024 (RTS) ; association d'histoire, Annales n° 21 et expo du Musée historique (vibiscum.ch)
+const VIBISCUM = ['Tu te souviens du Vibiscum Festival ? Annulé, puis faillite…', '9000 billets du Vibiscum jamais remboursés…',
+  'Des concerts sur la Place du Marché, c\'était le Vibiscum.', 'Les nouvelles Annales veveysannes sont sorties !',
+  'Les Annales de cette année, c\'est sur les écoles de Vevey.', '« Bâtir pour instruire » au Musée historique, t\'y es allé ?',
+  'Les Couvreu, des négociants veveysans du 18e, fascinant.'];
+const NEWS = [...VIBISCUM, 'Le 2e tour de la Municipalité, c\'est le 20 !', 'Trois candidates pour un siège, t\'as voté ?', 'Pas de marché de Noël sur la Place du Marché…',
+  'Ces travaux sur la Place du Marché…', 'On se fait une fondue au Village de Noël ?', 'Le Village de Noël est à Scanavin cette année.',
+  '10 ans que la Fête des Vignerons est à l\'UNESCO !', 'Il caille au bord du lac !', 'T\'as vu la fourchette dans le lac ?',
+  'Le service de la culture, quel feuilleton…', 'Vivement la prochaine Fête des Vignerons !', 'Il paraît qu\'il y a une patinoire ?',
+  'J\'ai fait coucou à la statue de Chaplin.', 'On monte au Pèlerin en funi ?', 'Le marché du samedi, c\'est sacré.',
+  'Tu vas au Rocking Chair ce soir ?', 'Encore un bus VMCV qui passe plein…', 'Ces pigeons du quai Perdonnet !',
+  'Le lac est d\'huile aujourd\'hui.', 'On se baigne au Bout du Monde ? Non ? Bon.', 'T\'as vu les Dents du Midi ce matin ?',
+  'Images, c\'était génial cette année.', 'Un café à la Grenette ?', 'La gare est encore en travaux ?'];
+const ACTU = (window.ACTU || []).map(a => a.p).filter(Boolean); // actu reformulée par outils/fetch_actu.py, sans source
+let newsBag = [];
+// infos du jour en direct (sans clé, CORS ouvert) : lac (Datalakes, Eawag/EPFL), météo et coucher du soleil (Open-Meteo), prochain bateau CGN
+const LIVE = [];
+(async () => {
+  const get = u => fetch(u).then(r => r.json()).catch(() => null), hm = d => d.toTimeString().slice(0, 5).replace(':', 'h');
+  const fl = await get('https://api.datalakes-eawag.ch/files?datasets_id=448&type=json'); // chaîne de température LéXPLORE (Pully), mesure réelle
+  const last = fl?.sort?.((a, b) => (a.maxdatetime > b.maxdatetime) - (a.maxdatetime < b.maxdatetime)).at(-1), lac = last && await get(`https://api.datalakes-eawag.ch/files/${last.id}?get=raw`);
+  const tl = lac?.y1?.filter(v => v != null && v > -5).at(-1);
+  if (tl != null) { const t = Math.round(tl); LIVE.push(`Le lac est à ${t}° aujourd'hui.`, t < 12 ? `${t}° dans le lac… on se baigne ? Non ? Bon.` : t > 20 ? `Le lac est à ${t}°, je saute !` : `${t}° dans l'eau, rafraîchissant.`); }
+  const m = await get('https://api.open-meteo.com/v1/forecast?latitude=46.46&longitude=6.84&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m&daily=sunset,temperature_2m_max&timezone=Europe/Zurich&forecast_days=1');
+  if (m?.current) { const c = m.current, t = Math.round(c.temperature_2m), w = c.weather_code, v = c.wind_speed_10m, dir = c.wind_direction_10m;
+    LIVE.push(`Il fait ${t}° à Vevey, ${w >= 71 && w <= 86 ? 'il neige !' : w >= 51 ? 'et ça mouille.' : w >= 45 ? 'quel brouillard.' : w >= 3 ? 'gris mais ça va.' : 'grand beau !'}`);
+    if (m.daily?.temperature_2m_max) LIVE.push(`Max ${Math.round(m.daily.temperature_2m_max[0])}° aujourd'hui, paraît-il.`);
+    if (v > 15 && (dir < 80 || dir > 330)) LIVE.push('Quelle bise aujourd\'hui !'); else if (v > 20 && dir > 110 && dir < 200) LIVE.push('Le vaudaire souffle, attention aux bateaux !');
+    if (m.daily?.sunset) LIVE.push(`Le soleil se couche à ${m.daily.sunset[0].slice(11).replace(':', 'h')} ce soir.`); }
+  const b = await get('https://transport.opendata.ch/v1/stationboard?id=8501248&limit=3');
+  const nb = b?.stationboard?.find(x => x.stop?.departureTimestamp * 1000 > Date.now());
+  if (nb) LIVE.push(`Prochain bateau pour ${nb.to.replace(/ \(lac\)/, '')} à ${hm(new Date(nb.stop.departureTimestamp * 1000))}.`);
+  newsBag = []; // les infos du jour entrent dans la prochaine pioche
+})();
+const newsLine = () => { // pioche sans remise : toutes les phrases (actu + ville) passent avant qu'une revienne
+  if (!newsBag.length) { newsBag = [...ACTU, ...NEWS, ...LIVE, ...LIVE]; for (let i = newsBag.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [newsBag[i], newsBag[j]] = [newsBag[j], newsBag[i]]; } }
+  return newsBag.pop(); };
+let newsT = 3, crowdT = 0;
+

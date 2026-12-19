@@ -1,0 +1,459 @@
+'use strict';
+// Riviera Rodéo — outils, réglages, grille, sol, bâtiments, graphes (partie 1/8, voir CLAUDE.md)
+// Riviera Rodéo : petit jeu vu de dessus sur le vrai plan de Vevey.
+// Carte © contributeurs OpenStreetMap (ODbL) + Cartoriviera (bâtiments, étages, bus, arbres ; usage non commercial).
+// Icônes Maki (Mapbox, CC0). 1 unité = 1 mètre, y vers le sud.
+const M = window.MAP, GW = M.width, GH = M.height, PTS = M.pts;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[(Math.random() * a.length) | 0];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+const xy = i => PTS[i];
+// options du menu, gardées d'une partie à l'autre
+const opts = Object.assign({ son: true, pas: true, bulles: true, difficile: false, zoomVitesse: true, relief: true, nuit: true, icones: true },
+  JSON.parse(localStorage.getItem('rr-options') || '{}'));
+const saveOpts = () => localStorage.setItem('rr-options', JSON.stringify(opts));
+
+function path(polys, close) {
+  const p = new Path2D();
+  for (const pts of polys) {
+    pts.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)));
+    if (close) p.closePath();
+  }
+  return p;
+}
+const roadPath = r => path([r.p.map(xy)], false);
+// même tracé, raccourci là où la rue entre dans un souterrain : son bout arrondi ne dépasse pas de l'autre côté
+function solPath(r) {
+  const pts = r.p.map(xy).map(q => [...q]), court = (i, j, n) => { const b = bouches.find(b => b.i === n); if (!b) return; const dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1], l = Math.hypot(dx, dy) || 1;
+    if ((dx * b.ux + dy * b.uy) / l > -0.5) return; const d = Math.min(l - 0.1, r.w / 2 + 1.5); pts[i][0] += dx / l * d; pts[i][1] += dy / l * d; (b.rues ||= []).push([r, [...pts[i]]]); };
+  court(0, 1, r.p[0]); court(pts.length - 1, pts.length - 2, r.p.at(-1));
+  return path([pts], false);
+}
+
+// ---------- grille de collision (1 case = 1 m) ----------
+const BUILD = 1, WATER = 2, ROAD = 4, PIER = 8, UG = 16, UB = 32; // UG : sous un tunnel (route ug) ; UB : passage sous un immeuble (route tu creusée dans un bâtiment)
+function mask(draw) {
+  const c = document.createElement('canvas'); c.width = GW; c.height = GH;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.lineCap = x.lineJoin = 'round';
+  draw(x);
+  const d = x.getImageData(0, 0, GW, GH).data, m = new Uint8Array(GW * GH);
+  for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] > 127 ? 1 : 0;
+  return m;
+}
+const lakePath = path([M.lake], true);
+const piers = M.areas.filter(a => a.k === 'pier');
+const pierFill = path(piers.filter(a => !a.line).map(a => a.p), true);
+const pierLine = path(piers.filter(a => a.line).map(a => a.p), false);
+// ---------- nouvelle Place du Marché (d'après le plan du projet VWA « D'Amour et d'eau fraîche ») + travaux en cours ----------
+const MARCHE = M.marche && (() => {
+  const p = M.marche, n = p.length, cx = p.reduce((a, q) => a + q[0], 0) / n, cy = p.reduce((a, q) => a + q[1], 0) / n;
+  let sxx = 0, syy = 0, sxy = 0; for (const [x, y] of p) { sxx += (x - cx) ** 2; syy += (y - cy) ** 2; sxy += (x - cx) * (y - cy); }
+  let a = 0.5 * Math.atan2(2 * sxy, sxx - syy), u = [Math.cos(a), Math.sin(a)]; if (u[1] > 0) u = [-u[0], -u[1]]; // u : vers le nord (loin du lac)
+  const v = [-u[1], u[0]]; // v : vers l'est
+  const pr = ([x, y]) => [(x - cx) * u[0] + (y - cy) * u[1], (x - cx) * v[0] + (y - cy) * v[1]];
+  const us = p.map(q => pr(q)[0]), vs = p.map(q => pr(q)[1]), U0 = Math.min(...us), U1 = Math.max(...us), V0 = Math.min(...vs), V1 = Math.max(...vs);
+  // l'ancien parking disparaît : allées de service et surfaces de stationnement dans la place
+  const inM = q => inPoly(q[0], q[1], p);
+  M.roads = M.roads.filter(r => !(r.p.filter(i => inM(PTS[i])).length > r.p.length / 2 && !r.n?.startsWith?.('Rue') && !r.n?.startsWith?.('Quai')));
+  M.areas = M.areas.filter(a => !(a.k === 'parking' && inM(a.p[0])));
+  const at = (s, t) => [cx + u[0] * s + v[0] * t, cy + u[1] * s + v[1] * t], R = rng(4242), trees = [], works = [], engins = [];
+  const plant = (x, y, r) => { if (inPoly(x, y, p)) trees.push([x, y, r]); };
+  for (let s = U0 + 14; s < U1 - 22; s += 8) { plant(...at(s, V0 + 3), 3.2); plant(...at(s + 4, V1 - 3), 3); plant(...at(s, V1 - 8.5), 2.8); } // rangée ouest, double rangée est
+  for (let k = 0; k < 14; k++) { const s = U1 - 4 - R() * 16, t = V0 + 6 + R() * (V1 - V0 - 12); if (Math.abs(t - (V0 + V1) / 2) > 5 || s < U1 - 14) plant(...at(s, t), 2.6 + R() * 1.2); } // bosquet nord
+  const rect = (x, y, w, d, ang) => { const c = Math.cos(ang), s = Math.sin(ang); return [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([a, b]) => [x + a * c - b * s, y + a * s + b * c]); };
+  const ang = Math.atan2(u[1], u[0]);
+  for (const [s, t, w, d, e] of [[U0 + 30, V0 + 18, 10, 7, 'pelle'], [(U0 + U1) / 2, V1 - 20, 8, 6, 'rouleau'], [U1 - 30, V0 + 25, 9, 6, 'camion']]) {
+    const [x, y] = at(s, t); works.push(rect(x, y, w, d, ang)); engins.push({ x, y, a: ang, k: e }); }
+  // sur les rues autour : une voie mangée par le chantier, avec son engin
+  let nroad = 0;
+  for (const r of M.roads) if (r.car && !r.br && !r.tu) for (let i = 1; i < r.p.length && nroad < 4; i++) {
+    const [ax, ay] = PTS[r.p[i - 1]], [bx, by] = PTS[r.p[i]], mx = (ax + bx) / 2, my = (ay + by) / 2, L = Math.hypot(bx - ax, by - ay);
+    const d = Math.hypot(mx - cx, my - cy); if (L < 14 || d > 95 || inPoly(mx, my, p) || R() < 0.5) continue;
+    const ra = Math.atan2(by - ay, bx - ax), ox = -Math.sin(ra) * r.w / 4, oy = Math.cos(ra) * r.w / 4;
+    if (works.some(w => Math.hypot(w[0][0] - mx, w[0][1] - my) < 40)) continue;
+    works.push(rect(mx + ox, my + oy, 9, r.w / 2, ra)); engins.push({ x: mx + ox, y: my + oy, a: ra, k: ['pelle', 'camion', 'rouleau'][nroad % 3] }); nroad++;
+  }
+  M.trees.push(...trees); M.chantiers = [...(M.chantiers || []), ...works];
+  return { p, path: path([p], true), at, U0, U1, V0, V1, u, v, engins };
+})();
+const buildPath = path(M.buildings.map(b => b.p), true);
+const trunks = new Path2D(); for (const [x, y] of M.trees) { trunks.moveTo(x + 0.5, y); trunks.arc(x, y, 0.5, 0, 7); }
+const carRoads = M.roads.filter(r => r.car);
+const CEM = M.areas.filter(a => a.k === 'cem' && !a.line).map(a => a.p);
+const inPz = (x, y) => (M.pz || []).some(p => inPoly(x, y, p));
+for (const r of carRoads) { // tronçon surtout dans une zone piétonne (Cartoriviera) : interdit au trafic automatique
+  let n = 0; for (let i = 1; i < r.p.length; i++) { const [ax, ay] = PTS[r.p[i - 1]], [bx, by] = PTS[r.p[i]]; if (inPz((ax + bx) / 2, (ay + by) / 2)) n++; }
+  if (n * 2 >= r.p.length - 1) r.pz = 1;
+  // allées des cimetières : pas de trafic automatique (le joueur et les vélos passent)
+  if (r.p.some(i => CEM.some(c => inPoly(PTS[i][0], PTS[i][1], c)))) r.pz = 1;
+}
+const grid = new Uint8Array(GW * GH);
+// bande de largeur w le long de points (tous les morceaux tournent dans le même sens : l'union « nonzero » n'a pas de trous)
+function ruban(path2d, pts, w) {
+  for (let i = 1; i < pts.length; i++) { const [ax, ay] = pts[i - 1], [bx, by] = pts[i], l = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / l * w / 2, ny = (bx - ax) / l * w / 2;
+    path2d.moveTo(ax - nx, ay - ny); path2d.lineTo(bx - nx, by - ny); path2d.lineTo(bx + nx, by + ny); path2d.lineTo(ax + nx, ay + ny); path2d.closePath();
+    if (i > 1) { path2d.moveTo(ax + w / 2, ay); path2d.arc(ax, ay, w / 2, 0, 7); path2d.closePath(); } }
+  return path2d;
+}
+const percees = [];
+{
+  const mr = mask(x => { for (const r of carRoads) { x.lineWidth = r.w; x.stroke(roadPath(r)); } });
+  // murs du cadastre posés sur la chaussée (culées de ponts, bords mal calés) : on les retire
+  const onR = (x, y) => x >= 0 && y >= 0 && x < GW && y < GH && mr[(y | 0) * GW + (x | 0)];
+  M.walls = (M.walls || []).filter(p => { const cx = p.reduce((a, q) => a + q[0], 0) / p.length, cy = p.reduce((a, q) => a + q[1], 0) / p.length;
+    return !onR(cx, cy) && p.filter(q => onR(q[0], q[1])).length < p.length * 0.4; });
+  const mt = mask(x => { for (const r of M.roads) if (r.tu || r.br) { x.lineWidth = r.w + 0.6; x.stroke(roadPath(r)); } }); // passages sous immeuble
+  const mB = mask(x => x.fill(buildPath)), mb = mask(x => { x.fill(buildPath); x.fill(path(M.chantiers || [], true)); }), mw = mask(x => x.fill(lakePath));
+  // murets et troncs : jamais en travers d'une rue, d'un chemin ou d'un pont (parapets et culées du cadastre barraient les ponts de la Veveyse)
+  const mm = mask(x => { x.fill(trunks); x.fill(path(M.walls, true)); }), mf = mask(x => { x.lineCap = 'butt'; for (const r of M.roads) { x.lineWidth = Math.max(r.w, 2.5) + 1; x.stroke(roadPath(r)); } });
+  for (let i = 0; i < mb.length; i++) if (mm[i] && !mf[i]) mb[i] = 1;
+  const inB = (x, y) => x >= 0 && y >= 0 && x < GW && y < GH && mB[(y | 0) * GW + (x | 0)];
+  for (const r of M.roads) { let n = 0, b = 0; // surtout dans un bâtiment : c'est un passage sous immeuble, pas un souterrain
+    if (r.ug) for (let i = 1; i < r.p.length; i++) for (let k = 0; k <= 10; k++) { const [ax, ay] = PTS[r.p[i - 1]], [bx, by] = PTS[r.p[i]]; n++; if (inB(ax + (bx - ax) * k / 10, ay + (by - ay) * k / 10)) b++; }
+    if (n && b > n / 2) r.ug = 0; }
+  // là où un muret mord sur une rue ou un chemin : le sol y est repeint par-dessus (rendu.js)
+  const mc = mask(x => { x.lineCap = 'butt'; for (const r of M.roads) if (!r.ug) { x.lineWidth = r.w; x.stroke(roadPath(r)); } });
+  const mq = mask(x => { x.fill(path(M.walls, true)); x.lineWidth = 0.8; x.stroke(path(M.walls, true)); }); // toute l'épaisseur du mur, pas seulement ses bords
+  for (let i = 0; i < mq.length; i++) if (mq[i] && mc[i]) percees.push([i % GW + 0.5, (i / GW | 0) + 0.5]);
+  const mu = mask(x => { x.lineCap = 'butt'; for (const r of M.roads) if (r.ug) { x.lineWidth = r.w + 1; x.stroke(roadPath(r)); } });
+  const ub = new Uint8Array(mb.length);
+  for (let i = 0; i < mb.length; i++) if (mt[i]) { ub[i] = mb[i]; mb[i] = 0; }
+  const mp = mask(x => { x.fill(pierFill); x.lineWidth = 4; x.stroke(pierLine); });
+  for (let i = 0; i < grid.length; i++) grid[i] = mb[i] * BUILD | mw[i] * WATER | mr[i] * ROAD | (mp[i] || mw[i] && mf[i]) * PIER | mu[i] * UG | ub[i] * UB; // un chemin au-dessus du lac est un pont
+}
+const cell = (x, y) => (x < 0 || y < 0 || x >= GW || y >= GH ? -1 : grid[(y | 0) * GW + (x | 0)]);
+const underTunnel = (x, y) => (cell(x, y) & UG) > 0;
+const underBuilding = (x, y) => (cell(x, y) & UB) > 0; // puis inPoly sur les bâtiments proches, une fois par image
+const walkable = (x, y) => { const c = cell(x, y); return c >= 0 && !(c & BUILD) && (!(c & WATER) || !!(c & PIER)); };
+const sailable = (x, y) => { const c = cell(x, y); return c >= 0 && !!(c & WATER) && !(c & (BUILD | PIER)); };
+const onRoad = (x, y) => walkable(x, y) && !!(cell(x, y) & ROAD);
+// les endroits où l'on peut vraiment aller à pied depuis (x, y) : écarte les cours fermées
+function accessibles(x, y) {
+  const vu = new Uint8Array(GW * GH), pile = [(y | 0) * GW + (x | 0)]; vu[pile[0]] = 1;
+  while (pile.length) { const i = pile.pop(), cx = i % GW, cy = i / GW | 0;
+    for (const [X, Y] of [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]]) { const j = Y * GW + X; if (X >= 0 && Y >= 0 && X < GW && Y < GH && !vu[j] && walkable(X, Y)) { vu[j] = 1; pile.push(j); } } }
+  return (x, y) => walkable(x, y) && vu[(y | 0) * GW + (x | 0)] === 1;
+}
+function nearest(x, y, ok, rmax = 60) {
+  if (ok(x, y)) return [x, y];
+  for (let r = 1; r < rmax; r++) for (let k = 0; k < 24; k++) {
+    const a = k / 24 * Math.PI * 2, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+    if (ok(px, py)) return [px, py];
+  }
+  return null;
+}
+
+// ---------- sol pré-dessiné (2 px par mètre) ----------
+const AREA = { stairs: '#b9ae98', green: '#7ba453', wood: '#4f7d3a', vine: '#93ad5c', cem: '#9fb08f', pitch: '#5f9b4b', beach: '#dcca98', parking: '#a3a19b', place: '#d6cab0', pier: '#9c7f58' };
+// sol en vectoriel, redessiné à chaque image : net à tous les zooms. Rues regroupées par largeur et couleur.
+function groups(roads, key) {
+  const m = new Map();
+  for (const r of roads) { const k = key(r); if (!m.has(k)) m.set(k, new Path2D()); m.get(k).addPath(r.ug ? roadPath(r) : solPath(r)); }
+  return [...m].map(([k, p]) => [...k.split('|'), p]);
+}
+const foot = M.roads.filter(r => !r.car && !r.ug), railBridges = path(M.railBridges || [], false);
+// bouches des souterrains : les bouts qui ne continuent pas sous terre
+const ugs = M.roads.filter(r => r.ug), ugN = new Map(); for (const r of ugs) for (const i of [r.p[0], r.p.at(-1)]) ugN.set(i, (ugN.get(i) || 0) + 1);
+const bouches = ugs.flatMap(r => [[r.p[0], r.p[1]], [r.p.at(-1), r.p.at(-2)]].filter(([i]) => ugN.get(i) === 1).map(([i, j]) => { const [x, y] = PTS[i], [qx, qy] = PTS[j], l = Math.hypot(qx - x, qy - y) || 1; return { i, x, y, w: r.w, ux: (qx - x) / l, uy: (qy - y) / l }; }));
+const boucheN = new Set(bouches.map(b => b.i));
+// ponts du cadastre que le train emprunte (allongés dans le sens des voies, pas un pont routier)
+const railPonts = (M.ponts || []).map(p => {
+  let L = 0, ang = 0, aire = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length], l = Math.hypot(r[0] - q[0], r[1] - q[1]); aire += q[0] * r[1] - r[0] * q[1]; if (l > L) { L = l; ang = Math.atan2(r[1] - q[1], r[0] - q[0]); } }
+  const xs = p.map(q => q[0]), ys = p.map(q => q[1]), bb = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  let rail = false;
+  for (const l of [...M.rails, ...(M.railBridges || [])]) for (let i = 1; i < l.length && !rail; i++) {
+    const [ax, ay] = l[i - 1], [bx, by] = l[i], n = Math.ceil(Math.hypot(bx - ax, by - ay) / 2), da = Math.abs(Math.sin(Math.atan2(by - ay, bx - ax) - ang));
+    if (da > 0.5) continue;
+    for (let k = 0; k <= n && !rail; k++) { const x = ax + (bx - ax) * k / n, y = ay + (by - ay) * k / n; if (x > bb[0] && x < bb[1] && y > bb[2] && y < bb[3] && inPoly(x, y, p)) rail = true; }
+  }
+  const roadBr = M.roads.some(r => r.car && r.br && r.p.some(i => inPoly(...xy(i), p))), q = aire < 0 ? [...p].reverse() : p;
+  return rail && !roadBr && L > 6 ? { p: q, path: path([q], true), x0: bb[0], x1: bb[1], y0: bb[2], y1: bb[3] } : null;
+}).filter(Boolean);
+// ce qui cache ce qui passe dessous : souterrains et ponts du train (le sol y est redessiné par-dessus, dans rendu.js)
+const couvre = new Path2D();
+for (const r of ugs) ruban(couvre, r.p.map(xy), r.w + 1);
+for (const l of M.railBridges || []) ruban(couvre, l, 8);
+for (const b of railPonts) couvre.addPath(b.path);
+const GROUND = {
+  areas: ['place', 'parking', 'green', 'vine', 'cem', 'wood', 'pitch', 'beach', 'stairs'].map(k => [AREA[k], path(M.areas.filter(a => a.k === k && !a.line).map(a => a.p), true)]),
+  shore: path([M.lake.slice(0, -2)], false),
+  foot: groups(foot, r => (r.k === 'steps' ? '#a99c82' : '#dccfb2') + '|' + r.w),
+  curb: groups(carRoads.filter(r => !r.ug), r => '#d2cbbb|' + (r.w + 3)).sort((a, b) => b[1] - a[1]),
+  // pavés des zones piétonnes d'abord, puis rues résidentielles, puis bitume : aux carrefours, la vraie route passe dessus
+  road: groups(carRoads.filter(r => !r.ug), r => (r.pz ? '#b9ad98' : r.k === 'living_street' ? '#7c766d' : '#505157') + '|' + r.w)
+    .sort((a, b) => ['#b9ad98', '#7c766d', '#505157'].indexOf(a[0]) - ['#b9ad98', '#7c766d', '#505157'].indexOf(b[0]) || b[1] - a[1]),
+  mid: groups(carRoads.filter(r => r.w >= 7 && !r.ow && !r.pz && !r.ug), () => 'x|0')[0]?.[2] || new Path2D(),
+  steps: groups(foot.filter(r => r.k === 'steps'), () => 'x|0')[0]?.[2] || new Path2D(),
+  ug: groups(M.roads.filter(r => r.ug), r => 'x|' + r.w), // souterrains : un Path2D par largeur (vide si data.js sans `ug`)
+  rails: path(M.rails, false),
+  water: path((M.water || []).map(w => w.p), true),
+  streams: [7, 2.2].map(w => ['#3d82b3', w, path((M.streams || []).filter(r => r.w === w).map(r => r.p), false)]),
+  fountains: (() => { const p = new Path2D(); for (const [x, y] of M.fountains) { p.moveTo(x + 1.6, y); p.arc(x, y, 1.6, 0, 7); } return p; })(),
+  basins: (() => { const p = new Path2D(); for (const [x, y] of M.fountains) { p.moveTo(x + 1.1, y); p.arc(x, y, 1.1, 0, 7); } return p; })(),
+};
+const reliefTiles = (M.relief || []).map(([f, x0, y0, x1, y1]) => { const im = new Image(); im.src = 'relief/' + f; return { im, x0, y0, x1, y1 }; });
+function paintRelief(g) {
+  g.save(); g.globalCompositeOperation = 'multiply'; g.globalAlpha = 0.4;
+  for (const t of reliefTiles) if (t.im.complete && t.im.naturalWidth) g.drawImage(t.im, t.x0, t.y0, t.x1 - t.x0, t.y1 - t.y0);
+  g.restore();
+}
+const vertSat = new Image(); vertSat.src = 'vert_sat.png'; // masque de végétation tiré de l'orthophoto, outils/fetch_satellite.py
+// ---------- terrains de sport : revêtement et lignes selon le sport (OSM), calés sur le grand axe du terrain ----------
+const terrains = M.areas.filter(a => a.k === 'pitch' && a.s && !/table_tennis|board_game/.test(a.s)).map(a => {
+  let best = 0, an = 0; const p = a.p; // direction : celle du plus petit rectangle qui contient le terrain
+  let min = Infinity; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length], t = Math.atan2(r[1] - q[1], r[0] - q[0]), c = Math.cos(t), s = Math.sin(t), u = p.map(([x, y]) => x * c + y * s), v = p.map(([x, y]) => y * c - x * s);
+    const A = (Math.max(...u) - Math.min(...u)) * (Math.max(...v) - Math.min(...v)); if (A < min) { min = A; an = t; best = [Math.min(...u), Math.max(...u), Math.min(...v), Math.max(...v)]; } }
+  let [u0, u1, v0, v1] = best; const c = Math.cos(an), s = Math.sin(an), mu = (u0 + u1) / 2, mv = (v0 + v1) / 2; let L = u1 - u0, W = v1 - v0;
+  const x = mu * c - mv * s, y = mu * s + mv * c; if (W > L) { [L, W] = [W, L]; an += Math.PI / 2; }
+  return { x, y, an, L, W, s: a.s, f: a.f || '', path: path([p], true) };
+});
+// stade de Copet 3, relevé sur l'orthophoto swisstopo : piste en forme d'œuf, ligne droite qui dépasse, aires de saut (pixels de 20 cm depuis 1120,810)
+const COPET = { o: [[555, 149], [600, 155], [640, 182], [664, 220], [669, 262], [655, 312], [607, 395], [560, 462], [513, 530], [455, 605], [415, 638], [370, 655], [325, 653], [280, 635], [232, 603], [185, 560], [159, 505], [152, 445], [167, 395], [205, 350], [260, 315], [360, 252], [440, 202], [510, 160]],
+  droite: [[710, 248], [372, 732]], rouge: [[[158, 440], [205, 455], [232, 485], [222, 585], [175, 550], [156, 500]], [[250, 605], [325, 578], [398, 632], [340, 655], [290, 642]], [[582, 238], [636, 203], [650, 222], [596, 258]]],
+  elan: [[[220, 405], [392, 555]], [[215, 450], [370, 575]]], sable: [[[400, 550], [434, 578], [422, 592], [388, 564]], [[378, 572], [412, 600], [400, 614], [366, 586]]] };
+function paintCopet(g, foot) {
+  const trace = (pts, f) => { g.beginPath(); for (const p of pts) g.lineTo(...p); f ? (g.closePath(), g.fill()) : g.stroke(); }, rouge = '#b4553c', blanc = '#f4f2ea';
+  g.save(); g.translate(1120, 810); g.scale(0.2, 0.2); g.lineCap = 'butt';
+  const o = new Path2D(), n = COPET.o.length, mi = i => [(COPET.o[i % n][0] + COPET.o[(i + 1) % n][0]) / 2, (COPET.o[i % n][1] + COPET.o[(i + 1) % n][1]) / 2];
+  o.moveTo(...mi(0)); for (let i = 1; i <= n; i++) o.quadraticCurveTo(...COPET.o[i % n], ...mi(i)); o.closePath();
+  g.fillStyle = '#5a9a48'; g.fill(o); g.fillStyle = rouge; for (const p of COPET.rouge) trace(p, 1);
+  const couloirs = f => { for (const [w, c] of [[26, blanc], [25, rouge], [13, blanc], [12, rouge], [0.6, blanc]]) { g.lineWidth = w; g.strokeStyle = c; f(); } };
+  couloirs(() => trace(COPET.droite)); couloirs(() => g.stroke(o));
+  g.strokeStyle = rouge; g.lineWidth = 7; for (const p of COPET.elan) trace(p); g.fillStyle = '#e3d09c'; for (const p of COPET.sable) trace(p, 1);
+  g.restore();
+  g.save(); g.translate(1120 + 452 / 5, 810 + 372 / 5); g.rotate(Math.atan2(-484, 338)); g.strokeStyle = 'rgba(244,242,234,0.7)'; g.fillStyle = blanc; g.lineWidth = 0.15; foot(26, 16); g.restore(); // petit terrain d'entraînement
+}
+function paintTerrains(g) {
+  for (const t of terrains) {
+    const { L, W, s } = t, l = L / 2, w = W / 2, dur = /asphalt|concrete/.test(t.f), rect = (x, y, a, b) => g.strokeRect(x, y, a, b), seg = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }, arc = (x, y, r, a, b) => { g.beginPath(); g.arc(x, y, r, a, b); g.stroke(); };
+    const foot = (a, b) => { // terrain de foot de 2a × 2b, proportions officielles
+      const k = a / 52.5, m = b / 34; rect(-a, -b, 2 * a, 2 * b); seg(0, -b, 0, b); arc(0, 0, 9.15 * Math.min(k, m), 0, 7);
+      for (const d of [-1, 1]) { rect(d > 0 ? a - 16.5 * k : -a, -20.15 * m, 16.5 * k, 40.3 * m); rect(d > 0 ? a - 5.5 * k : -a, -9.16 * m, 5.5 * k, 18.32 * m); rect(d > 0 ? a : -a - 1.6 * k, -3.66 * m, 1.6 * k, 7.32 * m);
+        g.save(); g.beginPath(); g.rect(d > 0 ? a - 30 * k : -a + 16.5 * k, -b, 13.5 * k, 2 * b); g.clip(); arc(d * (a - 11 * k), 0, 9.15 * Math.min(k, m), 0, 7); g.restore(); g.beginPath(); g.arc(d * (a - 11 * k), 0, 0.3, 0, 7); g.fill(); } };
+    const panier = (a, b) => { rect(-a, -b, 2 * a, 2 * b); seg(0, -b, 0, b); arc(0, 0, b * 0.24, 0, 7); for (const d of [-1, 1]) { const q = d > 0 ? Math.PI / 2 : -Math.PI / 2; rect(d > 0 ? a - a * 0.41 : -a, -b * 0.33, a * 0.41, b * 0.66); arc(d * a * 0.59, 0, b * 0.24, q, q + Math.PI); arc(d * (a - 1.2), 0, Math.min(b * 0.88, a * 0.5), q, q + Math.PI); } };
+    if (/athletics/.test(s)) { paintCopet(g, foot); continue; }
+    g.fillStyle = /tennis/.test(s) ? '#b8693f' : /beachvolley/.test(s) ? '#e3d09c' : /boules/.test(s) ? '#c9b891' : /skate/.test(s) ? '#a9a8a4' : /chess/.test(s) ? '#d9d2c2'
+      : dur ? '#7f8b91' : /basket|handball|multi/.test(s) ? (/grass/.test(t.f) ? '#5f9b4b' : '#4f7f8f') : '#5a9a48'; g.fill(t.path);
+    g.save(); g.translate(t.x, t.y); g.rotate(t.an); g.strokeStyle = g.fillStyle = '#f4f2ea'; g.lineWidth = 0.18; g.lineCap = 'butt'; g.lineJoin = 'miter';
+    if (/soccer/.test(s)) { for (let i = 0; i < 10 && !dur; i += 2) { g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(-l + i * L / 10, -w, L / 10, W); } g.fillStyle = '#f4f2ea'; const m = Math.min(1.5, W * 0.04); foot(l - m - 1, w - m); }
+    else if (/tennis/.test(s)) { const k = Math.min(1, (L - 1) / 23.77, (W - 1) / 10.97), a = 11.885 * k, b = 5.485 * k, c = 4.115 * k, e = 6.4 * k; g.lineWidth = 0.12;
+      rect(-a, -b, 2 * a, 2 * b); seg(-a, -c, a, -c); seg(-a, c, a, c); seg(-e, -c, -e, c); seg(e, -c, e, c); seg(-e, 0, e, 0); seg(-a, 0, -a + 0.3, 0); seg(a, 0, a - 0.3, 0);
+      g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 0.5; seg(0.3, -b - 0.9, 0.3, b + 0.9); g.strokeStyle = '#2b2b2e'; g.lineWidth = 0.16; seg(0, -b - 0.9, 0, b + 0.9); }
+    else if (/beachvolley/.test(s)) { const a = Math.min(8, l - 1), b = Math.min(4, w - 1); g.strokeStyle = '#2f6fd2'; rect(-a, -b, 2 * a, 2 * b); g.strokeStyle = '#2b2b2e'; seg(0, -b - 0.8, 0, b + 0.8); }
+    else if (/handball/.test(s)) { const a = l - 1, b = w - 1; rect(-a, -b, 2 * a, 2 * b); seg(0, -b, 0, b); for (const d of [-1, 1]) { const q = d > 0 ? Math.PI / 2 : -Math.PI / 2, r = Math.min(6, b * 0.6); arc(d * a, 0, r, q, q + Math.PI); g.setLineDash([0.6, 0.6]); arc(d * a, 0, r * 1.5, q, q + Math.PI); g.setLineDash([]); rect(d > 0 ? a : -a - 1, -1.5, 1, 3); } }
+    else if (/basket|multi/.test(s)) panier(l - 0.8, w - 0.8);
+    else if (/boules/.test(s)) { for (let y = -w; y <= w + 0.1; y += W / Math.max(1, Math.round(W / 3.5))) seg(-l, y, l, y); }
+    else if (/chess/.test(s)) { const q = Math.min(L, W) / 8; g.fillStyle = '#2b2b2e'; for (let i = 0; i < 64; i++) if ((i + (i >> 3)) % 2) g.fillRect(-4 * q + (i % 8) * q, -4 * q + (i >> 3) * q, q, q); }
+    g.restore();
+  }
+}
+function paintMarche(g) { // pavés clairs, « frissons » rappelant la brise du lac, bande de plage côté lac
+  const { at, U0, U1, V0, V1 } = MARCHE; g.save(); g.fillStyle = '#d9d4c9'; g.fill(MARCHE.path); g.clip(MARCHE.path);
+  g.strokeStyle = 'rgba(120,115,105,0.22)'; g.lineWidth = 1.4; g.lineCap = 'round';
+  for (let s = U0 + 4; s < U1 - 18; s += 5) { g.beginPath(); for (let t = V0; t <= V1; t += 2) { const [x, y] = at(s + Math.sin(t * 0.18 + s * 0.07) * 1.8, t); g.lineTo(x, y); } g.stroke(); }
+  g.fillStyle = '#c8b996'; g.beginPath(); for (const [s, t] of [[U1 - 20, V0], [U1, V0], [U1, V1], [U1 - 20, V1]]) g.lineTo(...at(s, t)); g.fill(); // bosquet nord (gravier)
+  g.fillStyle = '#e8d6a6'; g.beginPath(); for (const [s, t] of [[U0, V0 + 15], [U0 + 7, V0 + 15], [U0 + 7, V1 - 20], [U0, V1 - 20]]) g.lineTo(...at(s, t)); g.fill(); // plage
+  g.restore();
+}
+function paintGround(g, onWater, g2) { // onWater : animation de l'eau, peinte avant les routes pour passer sous les ponts
+  g.lineCap = g.lineJoin = 'round';
+  g.fillStyle = '#c3bcab'; g.fillRect(0, 0, GW, GH);
+  for (const [c, p] of GROUND.areas) { g.fillStyle = c; g.fill(p); }
+  if (MARCHE) paintMarche(g);
+  if (vertSat.complete && vertSat.naturalWidth) { g.globalAlpha = 0.9; g.drawImage(vertSat, 0, 0, GW, GH); g.globalAlpha = 1; } // jardins vus du ciel (SWISSIMAGE)
+  g.fillStyle = '#23608f'; g.fill(lakePath); // lac : du turquoise des hauts-fonds au bleu profond
+  g.save(); g.clip(lakePath); g.strokeStyle = 'rgba(92,178,190,0.11)'; for (const w of [150, 115, 85, 60, 40, 25, 13, 6]) { g.lineWidth = w; g.stroke(GROUND.shore); } g.restore();
+  g.fillStyle = '#3d82b3'; g.fill(GROUND.water); g.strokeStyle = '#2e6f9c'; g.lineWidth = 0.6; g.stroke(GROUND.water); // Veveyse, ruisseaux, bassins
+  for (const [c, w, p] of GROUND.streams) { g.strokeStyle = c; g.lineWidth = +w; g.stroke(p); }
+  paintTerrains(g);
+  if (onWater) onWater();
+  if (g2 && opts.relief) paintRelief(g);
+  if (g2) { g = g2; g.lineCap = g.lineJoin = 'round'; } // cache du rendu : ce qui passe sur l'eau va sur le 2e calque
+  g.strokeStyle = '#9cc3d9'; g.lineWidth = 1.2; g.stroke(GROUND.shore);
+  g.fillStyle = g.strokeStyle = AREA.pier; g.fill(pierFill); g.lineWidth = 4; g.stroke(pierLine);
+  for (const [c, w, p] of GROUND.foot) { g.strokeStyle = c; g.lineWidth = +w; g.stroke(p); }
+  for (const [c, w, p] of GROUND.curb) { g.strokeStyle = c; g.lineWidth = +w; g.stroke(p); }
+  for (const [c, w, p] of GROUND.road) { g.strokeStyle = c; g.lineWidth = +w; g.stroke(p); }
+  g.setLineDash([3, 4]); g.lineWidth = 0.25; g.strokeStyle = '#ece6c8'; g.stroke(GROUND.mid);
+  g.setLineDash([0.3, 0.5]); g.lineWidth = 1.8; g.strokeStyle = '#857463'; g.stroke(GROUND.steps);
+  if (!onWater) for (const [, w, p] of GROUND.ug) { g.strokeStyle = 'rgba(20,18,26,0.6)'; g.lineWidth = +w + 1; g.stroke(p); g.strokeStyle = 'rgba(20,18,26,0.45)'; g.lineWidth = +w; g.stroke(p); } // minicarte seulement : en jeu, la couverture est peinte par-dessus les véhicules (render)
+  // bouches des souterrains : la rue plonge dans l'ombre, puis un linteau
+  g.lineCap = 'butt'; g.setLineDash([]);
+  for (const b of bouches) { for (const [r, [x, y]] of (b.rues || []).slice(0, 2)) for (const [w, c] of r.car ? [[r.w + 3, '#d2cbbb'], [r.w, r.pz ? '#b9ad98' : r.k === 'living_street' ? '#7c766d' : '#505157']] : [[r.w, r.k === 'steps' ? '#857463' : '#dccfb2']]) {
+      g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(b.x, b.y); g.stroke(); }
+    for (const [d, a] of [[2.4, 0.2], [1.6, 0.3], [0.8, 0.4]]) { g.strokeStyle = `rgba(16,14,22,${a})`; g.lineWidth = b.w; g.beginPath(); g.moveTo(b.x - b.ux * d, b.y - b.uy * d); g.lineTo(b.x, b.y); g.stroke(); }
+    g.strokeStyle = '#8d877c'; g.lineWidth = b.w + 1; g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(b.x + b.ux * 0.6, b.y + b.uy * 0.6); g.stroke(); }
+  const voies = p => { g.setLineDash([0.25, 0.65]); g.lineWidth = 2.6; g.strokeStyle = '#5a4a3a'; g.stroke(p); g.setLineDash([]); g.lineWidth = 2; g.strokeStyle = '#3b3b3e'; g.stroke(p); g.lineWidth = 1.5; g.strokeStyle = '#857b6d'; g.stroke(p); };
+  g.lineCap = 'round'; voies(GROUND.rails); g.lineCap = 'butt';
+  // ponts du train : le sol normal continue sous les voies, la rue disparaît dessous
+  g.lineWidth = 8.5; g.strokeStyle = '#8d877c'; g.stroke(railBridges); g.lineWidth = 0.5; for (const b of railPonts) g.stroke(b.path);
+  g.fillStyle = g.strokeStyle = '#c3bcab'; g.lineWidth = 8; g.stroke(railBridges); for (const b of railPonts) g.fill(b.path);
+  voies(railBridges); g.save(); { const c = new Path2D(); for (const b of railPonts) c.addPath(b.path); g.clip(c); } voies(GROUND.rails); g.restore(); g.lineCap = 'round';
+  for (const r of carRoads) if (r.br) { // pont routier : parapets puis chaussée, par-dessus les voies
+    g.lineCap = 'butt'; g.lineWidth = r.w + 2; g.strokeStyle = '#77736c'; g.stroke(roadPath(r));
+    g.lineWidth = r.w; g.strokeStyle = '#505157'; g.stroke(roadPath(r)); g.lineCap = 'round';
+  }
+  if (opts.relief && !g2) paintRelief(g);
+  else if (opts.relief) { // calque transparent : l'ombrage ne doit teinter que ce qui est peint (sinon il voile toute la ville)
+    const t = document.createElement('canvas'); t.width = g.canvas.width; t.height = g.canvas.height; t.getContext('2d').drawImage(g.canvas, 0, 0);
+    paintRelief(g); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-in'; g.drawImage(t, 0, 0); g.restore(); t.width = 0; }
+  g.fillStyle = '#9a9488'; g.fill(GROUND.fountains); g.fillStyle = '#5fa8d3'; g.fill(GROUND.basins);
+}
+// petite carte (1 px par mètre), toits en gris
+const mapC = document.createElement('canvas');
+mapC.width = GW; mapC.height = GH;
+{ const g = mapC.getContext('2d'); paintGround(g); g.fillStyle = '#7a746c'; g.fill(buildPath); }
+
+const WATER_FILETS = [[0, 0, 2.6, 0.7, 3.4, 0.38], [1.4, 0.7, 1.5, 1.2, 5, 0.25], [-1.3, -0.8, 3.6, 0.5, 4.2, 0.3], [0.6, -1.5, 2.1, 0.9, 6, 0.22], [-0.7, 1.4, 4.3, 0.4, 3, 0.2]];
+// ---------- bâtiments (fausse 3D en perspective) ----------
+const ROOFS = ['#b4532f', '#a3472c', '#c26a42', '#7e8087', '#8f8a83', '#5c5e64', '#c8beac'];
+const WALLS = ['#e0d6c4', '#d4c6ad', '#cfc9bf', '#e6dccb'];
+const LIGHT = [-0.55, -0.83];
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${(n >> 16) * f | 0},${(n >> 8 & 255) * f | 0},${(n & 255) * f | 0})`;
+}
+// toits réels (swissBUILDINGS3D) : pans inclinés, murs redessinés depuis les bords libres des pans
+const TILES = ['#b4532f', '#a3472c', '#c26a42', '#9a4a32', '#7e8087', '#6b6d73'], FLAT = ['#9b978f', '#a8a39a', '#8c8a86', '#b0aaa0'];
+const SUN = [-0.4, -0.55, 0.73];
+function rng(seed) { return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296); }
+function inPoly(x, y, p) { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < p[j][0] + (y - p[j][1]) * (p[i][0] - p[j][0]) / (p[i][1] - p[j][1])) c = !c; return c; }
+function roofMesh(b, wall) {
+  const R = rng(b.c * 7919 + (b.p[0][0] * 31 | 0) + (b.p[0][1] * 17 | 0)), tile = TILES[(R() * TILES.length) | 0], flat = FLAT[(R() * FLAT.length) | 0];
+  const pans = b.r.map(r => {
+    const n = r.slice(0, 3), pts = [];
+    for (let i = 3; i < r.length; i += 3) pts.push([r[i], r[i + 1], r[i + 2]]);
+    let area = 0; for (let i = 0; i < pts.length; i++) { const q = pts[i], w = pts[(i + 1) % pts.length]; area += q[0] * w[1] - w[0] * q[1]; }
+    const isFlat = n[2] > 0.97, lit = n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2];
+    return { n, pts, sgn: Math.sign(area) || 1, area: Math.abs(area) / 2, flat: isFlat, z: pts.reduce((s, q) => s + q[2], 0) / pts.length,
+      col: shade(isFlat ? flat : tile, clamp(0.45 + 0.65 * lit, 0.35, 1.08)) };
+  });
+  // bords partagés par deux pans (faîtages, noues) : pas de mur dessous
+  const key = (a, c) => `${a[0].toFixed(1)},${a[1].toFixed(1)},${a[2].toFixed(0)}|${c[0].toFixed(1)},${c[1].toFixed(1)},${c[2].toFixed(0)}`, seen = new Map();
+  for (const pn of pans) pn.pts.forEach((q, i) => { const k = key(q, pn.pts[(i + 1) % pn.pts.length]); seen.set(k, (seen.get(k) || 0) + 1); });
+  const walls = [];
+  for (const pn of pans) pn.pts.forEach((q, i) => {
+    const r = pn.pts[(i + 1) % pn.pts.length];
+    if (seen.has(key(r, q)) || q[2] + r[2] < 1) return;
+    const dx = r[0] - q[0], dy = r[1] - q[1], l = Math.hypot(dx, dy) || 1, nx = dy / l * pn.sgn, ny = -dx / l * pn.sgn;
+    walls.push({ q, r, nx, ny, mx: (q[0] + r[0]) / 2, my: (q[1] + r[1]) / 2, col: shade(wall, 0.6 + 0.35 * Math.max(0, nx * LIGHT[0] + ny * LIGHT[1])) });
+  });
+  pans.sort((a, c) => a.z - c.z);
+  // détails inventés mais plausibles : cheminées (fument parfois), velux, clims, paraboles
+  const deco = [], zAt = (pn, x, y) => { const [a] = pn.pts; return a[2] - (pn.n[0] * (x - a[0]) + pn.n[1] * (y - a[1])) / pn.n[2]; };
+  const spot = (pn, high) => {
+    const xs = pn.pts.map(q => q[0]), ys = pn.pts.map(q => q[1]); let best = null;
+    for (let k = 0; k < 12; k++) {
+      const x = Math.min(...xs) + R() * (Math.max(...xs) - Math.min(...xs)), y = Math.min(...ys) + R() * (Math.max(...ys) - Math.min(...ys));
+      if (inPoly(x, y, pn.pts) && inPoly(x + 0.8, y + 0.8, pn.pts) && inPoly(x - 0.8, y - 0.8, pn.pts) && (!best || !high || zAt(pn, x, y) > best[2])) best = [x, y, zAt(pn, x, y)];
+      if (best && !high) break;
+    }
+    return best;
+  };
+  let chim = 0, clims = 0; const gris = TILES.indexOf(tile) > 3; // une cheminée au plus, rare sur les toits gris
+  for (const pn of [...pans].sort((a, b) => b.area - a.area)) {
+    if (pn.flat) {
+      if (pn.area > 150 && !clims && R() < 0.35) { const s = spot(pn); if (s) clims++, deco.push({ t: 'box', x: s[0], y: s[1], z: s[2], w: 1 + R() * 0.8, d: 0.7 + R() * 0.5, h: 0.6 + R() * 0.4, col: '#c9c9c4' }); }
+      if (pn.area > 80 && R() < 0.05) { const s = spot(pn); if (s) deco.push({ t: 'dish', x: s[0], y: s[1], z: s[2] + 0.6 }); }
+    } else if (pn.area > 10) {
+      if (!chim && R() < (gris ? 0.04 : 0.16)) { const s = spot(pn, true); if (s) { chim++; deco.push({ t: 'box', x: s[0], y: s[1], z: s[2] - 0.3, w: 0.6 + R() * 0.5, d: 0.5 + R() * 0.3, h: 1.2 + R() * 0.6, rot: Math.atan2(pn.n[1], pn.n[0]), col: ['#8a4a3a', '#9a8f84', '#7d6a5c'][R() * 3 | 0], top: '#3a2a26', smoke: R() < 0.3, ph: R() }); } }
+      if (pn.area > 30 && R() < (gris ? 0.08 : 0.18)) { const s = spot(pn); if (s) deco.push({ t: 'velux', pn, x: s[0], y: s[1] }); }
+      if (R() < 0.02) { const s = spot(pn); if (s) deco.push({ t: 'dish', x: s[0], y: s[1], z: s[2] + 0.4 }); }
+    }
+  }
+  return { pans, walls, deco, zAt };
+}
+const blds = M.buildings.map(b => {
+  let p = b.p, area = 0;
+  for (let i = 0; i < p.length; i++) { const [x1, y1] = p[i], [x2, y2] = p[(i + 1) % p.length]; area += x1 * y2 - x2 * y1; }
+  if (area < 0) p = [...p].reverse();
+  const xs = p.map(q => q[0]), ys = p.map(q => q[1]), wall = WALLS[b.c % WALLS.length];
+  const edges = p.map((q, i) => {
+    const r = p[(i + 1) % p.length], dx = r[0] - q[0], dy = r[1] - q[1], l = Math.hypot(dx, dy) || 1;
+    const nx = dy / l, ny = -dx / l; // normale extérieure
+    return { nx, ny, mx: (q[0] + r[0]) / 2, my: (q[1] + r[1]) / 2, col: shade(wall, 0.6 + 0.35 * Math.max(0, nx * LIGHT[0] + ny * LIGHT[1])) };
+  });
+  return { p, h: b.h, edges, roof: ROOFS[b.c], rim: shade(ROOFS[b.c], 0.7), mesh: b.r && roofMesh(b, wall),
+    cx: xs.reduce((s, v) => s + v, 0) / xs.length, cy: ys.reduce((s, v) => s + v, 0) / ys.length,
+    x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+});
+
+// passages sous les immeubles : là où une rue `tu` coupe un mur, une ouverture sombre dans la façade
+for (const r of M.roads) if (r.tu) for (let i = 1; i < r.p.length; i++) {
+  const [ax, ay] = M.pts[r.p[i - 1]], [bx, by] = M.pts[r.p[i]];
+  for (const b of blds) { if (Math.max(ax, bx) < b.x0 || Math.min(ax, bx) > b.x1 || Math.max(ay, by) < b.y0 || Math.min(ay, by) > b.y1) continue;
+    b.p.forEach((q, k) => { const w = b.p[(k + 1) % b.p.length], ex = w[0] - q[0], ey = w[1] - q[1], dx = bx - ax, dy = by - ay, den = dx * ey - dy * ex; if (!den) return;
+      const t = ((q[0] - ax) * ey - (q[1] - ay) * ex) / den, u = ((q[0] - ax) * dy - (q[1] - ay) * dx) / den;
+      if (t < 0 || t > 1 || u < 0 || u > 1) return; const L = Math.hypot(ex, ey) || 1, hw = Math.min(r.w / 2 + 0.4, L / 2) / L;
+      (b.holes ||= []).push({ k, u0: Math.max(0, u - hw), u1: Math.min(1, u + hw), z: Math.min(3.4, b.h - 0.5) }); }); }
+}
+// ---------- graphes des rues (voitures) et des trottoirs (piétons) ----------
+const carAdj = new Map(), busAdj = new Map(), footAdj = new Map(), edgeRoad = new Map();
+const link = (adj, a, b) => { if (!adj.has(a)) adj.set(a, []); adj.get(a).push(b); };
+for (const r of M.roads) for (let i = 1; i < r.p.length; i++) {
+  const a = r.p[i - 1], b = r.p[i];
+  edgeRoad.set(a + ',' + b, r); edgeRoad.set(b + ',' + a, r);
+  link(footAdj, a, b); link(footAdj, b, a);
+  if (r.car) { link(busAdj, a, b); if (!r.ow) link(busAdj, b, a); }
+  if (r.car && !r.pz && !r.nc) { link(carAdj, a, b); if (!r.ow) link(carAdj, b, a); }
+}
+const onMap = i => { const [x, y] = xy(i); return x > 5 && y > 5 && x < GW - 5 && y < GH - 5; };
+function nextNode(adj, from, at, line) {
+  const n = adj.get(at) || [], c = n.filter(k => k !== from && onMap(k));
+  const l = line && c.filter(k => line.has(at + ',' + k));
+  return l && l.length ? pick(l) : c.length ? pick(c) : null;
+}
+// lignes VMCV : tronçons de rue parcourus par chaque ligne (dans les deux sens)
+// chaque tracé VMCV (aller, retour) est calé sur les rues : points tous les 8 m accrochés au carrefour le plus proche,
+// reliés par le plus court chemin (sens uniques respectés) ; la boucle aller + retour se referme.
+const busNodes = [...busAdj.keys()];
+function snap(x, y) { let b = null, bd = 10; for (const n of busNodes) { const d = Math.hypot(PTS[n][0] - x, PTS[n][1] - y); if (d < bd) { bd = d; b = n; } } return b; }
+function shortest(a, b) {
+  const dist = new Map([[a, 0]]), prev = new Map(), heap = [[0, a]];
+  while (heap.length) {
+    let mi = 0; for (let i = 1; i < heap.length; i++) if (heap[i][0] < heap[mi][0]) mi = i;
+    const [d, u] = heap.splice(mi, 1)[0];
+    if (u === b) { const out = [b]; let k = b; while (k !== a) out.unshift(k = prev.get(k)); return [d, out]; }
+    if (d > dist.get(u) || d > 1500) continue;
+    for (const w of busAdj.get(u) || []) {
+      const nd = d + Math.hypot(PTS[w][0] - PTS[u][0], PTS[w][1] - PTS[u][1]);
+      if (nd < (dist.get(w) ?? Infinity)) { dist.set(w, nd); prev.set(w, u); heap.push([nd, w]); }
+    }
+  }
+  return null;
+}
+function lineRoute(l) {
+  const seq = [];
+  // ponytail: seul le plus long tracé (souvent l'aller) est suivi ; le retour, haché par le bord de carte, ferait des détours
+  const g = l.ls.reduce((a, b) => (b.length > a.length ? b : a));
+  for (let i = 1; i < g.length; i++) {
+    const [ax, ay] = g[i - 1], [bx, by] = g[i], n = Math.ceil(Math.hypot(bx - ax, by - ay) / 8);
+    for (let k = 0; k <= n; k++) { const s = snap(ax + (bx - ax) * k / n, ay + (by - ay) * k / n); if (s !== null && s !== seq[seq.length - 1]) seq.push(s); }
+  }
+  if (seq.length < 3) return null;
+  const route = [seq[0]];
+  for (let i = 1; i < seq.length; i++) {
+    const a = route[route.length - 1], r = shortest(a, seq[i]);
+    if (!r) { if (route.length < 3) route.splice(0, route.length, seq[i]); continue; }
+    const direct = Math.hypot(PTS[seq[i]][0] - PTS[a][0], PTS[seq[i]][1] - PTS[a][1]);
+    if (r[0] > direct * 1.6 + 25) { // accroché à la mauvaise rue (ou à contresens) : on saute ce point
+      if (route.length < 3) route.splice(0, route.length, seq[i]); // mauvais départ : on repart d'ici
+      continue;
+    }
+    route.push(...r[1].slice(1));
+  }
+  // boucle pas refermable (ligne qui sort de la carte) : le bus repart du début quand il arrive au bout
+  return route.length > 5 ? route : null;
+}
+const busLines = M.busLines.map(l => ({ n: l.n, route: lineRoute(l) })).filter(l => l.route);
+const carEdges = [], footEdges = [];
+for (const [a, ns] of carAdj) for (const b of ns) if (onMap(a) && onMap(b)) carEdges.push([a, b]);
+for (const [a, ns] of footAdj) for (const b of ns) if (onMap(a) && onMap(b)) footEdges.push([a, b]);
+// point visé quand on roule de a vers b, décalé à droite (on roule à droite en Suisse)
+function lanePoint(a, b, off) {
+  const [ax, ay] = xy(a), [bx, by] = xy(b), l = Math.hypot(bx - ax, by - ay) || 1;
+  return [bx - (by - ay) / l * off, by + (bx - ax) / l * off];
+}
+

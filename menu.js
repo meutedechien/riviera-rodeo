@@ -1,0 +1,232 @@
+'use strict';
+// Riviera Rodéo — menu (partie 8/8, voir CLAUDE.md)
+// ---------- menu (H ou Échap) : lignes à cocher, flèches + Entrée ou souris ----------
+const ACCUEIL = [
+  { id: 'jouer', t: () => (started ? '▶  Reprendre la partie' : '▶  Jouer') },
+  { id: 'explore', t: () => '🔎  Explorer la ville librement' },
+  { id: 'reglages', t: () => '⚙  Réglages' },
+  ...(window.PUBLIC ? [] : [{ id: 'journal', t: () => '📰  Nouveautés à essayer' }]), // version publique : pas de relecture
+  { id: 'avis', t: () => '💬  Commenter le jeu, signaler un bug' },
+];
+const MAIN_MENU = [
+  { id: 'son', t: () => 'Son', on: () => opts.son },
+  { id: 'pas', t: () => 'Bruits de pas', on: () => opts.pas },
+  { id: 'bulles', t: () => 'Les passants parlent de l\'actu de Vevey', on: () => opts.bulles },
+  { id: 'difficile', t: () => 'Mode difficile (pas de flèche, +60 % ; I = indice, tarif normal)', on: () => opts.difficile },
+  { id: 'zoomVitesse', t: () => 'La caméra recule avec la vitesse', on: () => opts.zoomVitesse },
+  { id: 'icones', t: () => 'Icônes au-dessus des boutiques', on: () => opts.icones },
+  { id: 'relief', t: () => 'Ombrage du relief', on: () => opts.relief },
+  { id: 'nuit', t: () => 'La nuit tombe de temps en temps', on: () => opts.nuit },
+  ...(TOUCH ? [] : [{ id: 'commandes', t: () => (showKeys ? 'Cacher les commandes' : 'Voir les commandes') }]),
+  { id: 'retour', t: () => '← Retour' },
+];
+const archive = j => { if (!j.go) return false; const r = revue()[slug(j.t().replace(/^\S+ · /, ''))]; return j.rem === 0 || r?.v === 'ok' && !r.txt?.trim(); }; // validée sans commentaire, ou remplacée par une V2
+let sel = 0, started = false, showKeys = false, menuRows = [], page = 0;
+const L = () => page === 1 ? JOURNAL.filter(j => !archive(j)) : page === 2 ? MAIN_MENU : ACCUEIL;
+// journal des modifications : chaque ligne place le joueur là où on peut voir la nouveauté
+const tpFoot = (x, y) => { if (mission?.match) mission = mission.prev || null; if (player.inV) player.inV = null; const s = nearest(x, y, walkable, 40) || [x, y]; player.x = s[0]; player.y = s[1]; cam.x = s[0]; cam.y = s[1]; ex.on = false; };
+const tpExplore = (x, y, z) => { if (mission?.match) mission = mission.prev || null; ex.on = true; Object.assign(ex, { x, y, z }); };
+const JOURNAL = [
+  ['19/12', 'Vélos dans les ruelles : on glisse le long des murs au lieu de se coincer', 'simulation', () => { const r = M.roads.find(r => r.n === 'Passage des Pionnières'); if (r) tpFoot(...xy(r.p[0])); }, 'ça bloque dans le passage des Pionnières'],
+  ['19/12', 'Réglages : masquer les icônes des boutiques', 'menu', () => { menuAct('icones'); banner(opts.icones ? 'Icônes affichées.' : 'Icônes masquées. Pour les remettre : H, Réglages.', 'Vélocité'); }],
+  ['19/12', 'Monter dans une voiture (E) ne fige plus le jeu', 'entrees', () => { const c = vehicles.filter(v => v.ai && v.type === 'car').sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (c) tpFoot(c.x + 3, c.y); }, 'le jeu fige quand j’appuie sur E'],
+  ['19/12', 'Parkings remplis de voitures garées', 'vehicules', () => { const a = M.areas.filter(a => a.k === 'parking').map(a => [placesDe(a).length, a.p[0]]).sort((a, b) => b[0] - a[0])[0]; tpExplore(...a[1], 7); }],
+  ['19/12', 'Trafic : les voitures se cèdent le passage au lieu de rester plantées', 'simulation', () => { const r = M.roads.find(r => r.n === 'Avenue du Général-Guisan' && r.car); if (r) tpFoot(...xy(r.p[r.p.length >> 1])); }, 'pas mal de véhicules stagnent'],
+  ['19/12', 'Livraisons : moins de camions, colis au hasard et éparpillés', 'vehicules', () => { const c = vehicles.filter(v => v.livre).sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (c) tpFoot(c.x + 5, c.y + 3); }, 'moins de camions, des colis en nombre aléatoire et plus dispersés'],
+  ['19/12', 'Nouveautés : les validées s’archivent, tes réclamations portent un V2', 'menu', () => {}],
+  ['19/12', 'Arrivée reconnue devant la porte, dans la cour ou au bord de la route (Le Rubis)', 'missions', () => { const p = places.find(p => p.n === 'Le Rubis'); mission = new Livraison({ from: p, to: pick(places), item: 'une tarte maison', criT: 4, txt: ['Va chercher une tarte maison chez « Le Rubis »', 'Livre la tarte'] }); tpFoot(p.pied[0] + 14, p.pied[1] - 6); }, 'devant le restaurant, ça ne marchait pas'],
+  ['19/12', 'Touches utiles affichées sous le compteur (H menu)', 'rendu', () => {}, 'la touche du menu doit s’afficher discrètement dans un coin'],
+  ['19/12', 'Tunnels : voitures et passants en transparence, sans phares', 'rendu', () => tpFoot(738, 1672), 'véhicules et piétons en transparence dans les tunnels, pas de phares'],
+  ['19/12', 'Stade de Copet : la vraie piste, d\'après la photo aérienne', 'monde', () => tpExplore(1205, 892, 4.6), 'va voir la vraie forme de ce terrain'],
+  ['19/12', 'Ping-pong en 3 points', 'missions', () => { const t = [...tables].sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (t) { t.cool = 0; tpFoot(t.x + 4, t.y); } }, 'le score doit aller jusqu’à 3'],
+  ['19/12', 'Défi musée : tous les musées, et rien que les musées', 'missions', () => { mission = null; newEnvie(ENVIES.findIndex(e => /musée/.test(e[1]))); const p = places.find(p => /appareil photo/.test(p.n)); tpFoot(p.pied[0] + 25, p.pied[1] + 15); }, 'le musée de l’appareil photo n’est pas accepté, une petite galerie oui'],
+  ['19/12', 'Pont de la rue du Dévin : les murs ne traversent plus la route', 'monde', () => tpFoot(1305, 803), 'le pont rue du Dévin est étrange'],
+  ['19/12', 'Lo Police envoie les amendes', 'missions', () => banner('Piéton bousculé : amende de 20 CHF (pour de faux, cette fois)', 'Lo Police'), 'c’est Lo Police qui envoie les amendes'],
+  ['19/12', 'Lac : hauts-fonds turquoise, houle, éclats de soleil et écume', 'rendu', () => tpExplore(560, 2190, 5), 'Vevey est super, le lac peut mieux faire'],
+  ['18/12', 'Ponts de la Veveyse : plus de murs en travers', 'monde', () => tpFoot(186, 1915)],
+  ['18/12', 'Pont de la rue Aimé-Steinlen dégagé', 'monde', () => tpFoot(612, 1809)],
+  ['18/12', 'Souterrains sous la route (rue du Torrent)', 'rendu', () => tpFoot(480, 1875)],
+  ['18/12', 'Ponts du train : le sol normal, la rue passe dessous', 'rendu', () => tpFoot(738, 1672), 0],
+  ['18/12', 'Lignes au sol : foot, athlétisme, tennis, basket…', 'monde', () => tpExplore(1110, 985, 2.6), 0],
+  ['18/12', 'Ping-pong en gros plan, on accepte le défi avec Espace', 'missions', () => { const t = [...tables].sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (t) { t.cool = 0; tpFoot(t.x + 4, t.y); } }, 0],
+  ['18/12', 'Toits : beaucoup moins de cheminées', 'monde', () => tpExplore(820, 2080, 5)],
+  ['18/12', 'Défis vagues : trouve un coiffeur, une station-service…', 'missions', () => { mission = null; newEnvie(); }, 0],
+  ['18/12', 'Plus de trafic, et les voitures ne restent plus bloquées', 'simulation', () => { const r = M.roads.find(r => r.n === 'Avenue du Général-Guisan' && r.car); if (r) tpFoot(...xy(r.p[r.p.length >> 1])); }],
+  ['18/12', 'Jeu plus fluide (sol en cache, collisions allégées)', 'rendu', () => banner('Roule un peu en ville : ça ne doit plus saccader.', 'Vélocité')],
+  ['18/12', 'Cyclistes : les bras sur le guidon', 'rendu', () => { const b = vehicles.filter(v => v.type === 'bike' && v.ai).sort((a, c) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(c.x - player.x, c.y - player.y))[0]; if (b) tpFoot(b.x + 4, b.y + 4); }],
+  ['18/12', 'Tunnels opaques : on passe dessous comme sous les arbres', 'rendu', () => { const r = M.roads.find(r => r.ug && r.n === 'Avenue de Gilamont') || M.roads.find(r => r.ug); if (r) { const [ax, ay] = xy(r.p[0]), [bx, by] = xy(r.p[r.p.length - 1]); tpFoot((ax + bx) / 2, (ay + by) / 2); } }],
+  ['18/12', 'Immeuble transparent quand on passe dessous', 'rendu', () => { const r = M.roads.find(r => r.tu && r.car) || M.roads.find(r => r.tu); if (!r) return; const [x, y] = xy(r.p[0]); let b = null, bd = 1e9; for (let i = 0; i < grid.length; i++) if (grid[i] & UB) { const d = Math.hypot(i % GW - x, (i / GW | 0) - y); if (d < bd) { bd = d; b = [i % GW + 0.5, (i / GW | 0) + 0.5]; } } tpFoot(...(b || [x, y])); }],
+  ['18/12', 'Notifications : Hubert Mange, Ding Dông, Taxi Charlotte', 'missions', () => { mission = null; newMission(); }],
+  ['18/12', 'Indice : la flèche reste affichée', 'entrees', () => { if (!hard) { hard = opts.difficile = true; hintBtn(); } mission = null; newMission(); banner('Appuie deux fois sur I : la flèche doit rester.', 'Vélocité'); }, 'quand on réappuie, ça disparaît'],
+  ['18/12', 'Missions réécrites en classes (rien ne doit changer)', 'missions', () => { mission = null; newMission(); }],
+  ['18/12', 'Passages sous les voies (souterrains)', 'monde', () => { const r = M.roads.find(r => r.ug && r.n === 'Avenue de Gilamont') || M.roads.find(r => r.ug && !r.car); if (r) { const [ax, ay] = xy(r.p[0]), [bx, by] = xy(r.p[r.p.length - 1]); tpFoot((ax + bx) / 2, (ay + by) / 2); } }, 0],
+  ['18/12', 'Bulles d’action : monter, descendre, garage, ping-pong', 'entrees', () => banner('Approche-toi d’un véhicule ou arrête-toi : une bulle jaune t’indique la touche (ou touche-la sur téléphone).', 'Vélocité')],
+  ['18/12', 'Garage : couleur et motifs de ta voiture ou ton vélo', 'vehicules', () => { const g = places.find(p => p.k === 'fuel' && p.curb); const c = vehicles.find(v => v.type === 'car' && !v.ai); if (g && c) { c.x = g.tx; c.y = g.ty; c.vx = c.vy = 0; tpFoot(g.tx, g.ty); player.x = c.x; player.y = c.y; toggleVehicle(); } }],
+  ['18/12', 'Joystick : le véhicule va où tu pousses (téléphone)', 'entrees', () => banner('Sur téléphone, pousse le joystick dans la direction voulue : la voiture tourne et y va toute seule.', 'Vélocité')],
+  ['18/12', 'Filets de courant sur la Veveyse, sous les ponts', 'rendu', () => { const q = (M.streams || []).filter(r => r.w === 7).flatMap(r => r.p).filter(([x, y]) => x > 0 && x < GW && y > 0 && y < GH).sort((a, b) => b[1] - a[1])[25]; if (q) tpExplore(q[0], q[1], 9); }, 0],
+  ['18/12', 'Petits bâtiments sous les arbres (Jardin Doret)', 'rendu', () => tpExplore(...geoXY(46.4617, 6.8362), 7)],
+  ['18/12', 'Bulles des passager·ères au-dessus de la voiture', 'rendu', () => { mission = null; newTaxi(); }, 0],
+  ['18/12', 'Points de collecte devant l\'entrée (Gingembre Café, Coop Simplon)', 'missions', () => { const g = places.find(p => /Gingembre/.test(p.n)); if (g) tpFoot(g.tx, g.ty + 15); }, 0],
+  ['18/12', 'Version téléphone : joystick et boutons', 'entrees', () => { banner('Joystick à gauche, boutons à droite, ☰ pour le menu. En exploration : glisse et pince.', 'Vélocité'); }],
+  ['18/12', 'Effets d\'eau sur le lac et la Veveyse', 'rendu', () => tpExplore(...geoXY(46.4588, 6.8418), 4), 0],
+  ['18/12', 'Nouveau point de départ', 'monde', () => tpFoot(M.start[0], M.start[1])],
+  ['18/12', 'Bois et jardins (coteau des Bosquets, Nestlé)', 'monde', () => tpExplore(...geoXY(46.4655, 6.8475), 3)],
+  ['18/12', 'Ponts du train au-dessus des routes (Gilamont)', 'rendu', () => { const b = railPonts.sort((a, c) => Math.hypot(a.x0 - 800, a.y0 - 1700) - Math.hypot(c.x0 - 800, c.y0 - 1700))[0]; if (b) tpExplore((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 7); }],
+  ['18/12', 'Passages sous les immeubles', 'monde', () => { const r = M.roads.find(r => r.tu && r.car) || M.roads.find(r => r.tu); if (r) tpFoot(...xy(r.p[0])); }],
+  ['18/12', 'Garage : bouton « modifier » et voiture visible à côté du panneau', 'vehicules', () => JOURNAL.find(j => /Garage : couleur/.test(j.t()))?.go()],
+  ['18/12', 'Mode difficile : indice (I) qui rend la flèche, +60 % sans indice', 'missions', () => { if (!opts.difficile) menuAct('difficile'); }, 0],
+  ['18/12', 'Les passant·es parlent du lac, de la météo et du coucher du soleil', 'pietons', () => { newsBag = [...LIVE]; newsT = 0; }],
+  ['18/12', 'Ping-pong : indications pour trouver la table', 'missions', () => { mission = null; newPong(true); }],
+  ['18/12', 'Cimetière de Saint-Martin : plus de trafic dans les allées, toi tu passes', 'monde', () => tpExplore(1054, 1690, 6)],
+  ['18/12', 'Véhicule à peine visible sous les arbres', 'rendu', () => tpExplore(261, 1926, 11)],
+  ['18/12', 'Porches dessinés dans les façades', 'rendu', () => { const r = M.roads.find(r => r.tu && r.car) || M.roads.find(r => r.tu); if (r) { const [x, y] = xy(r.p[0]); tpExplore(x - 30, y + 25, 11); } }],
+  ['18/12', 'Phares et lampadaires cachés par les arbres et les ponts (nuit)', 'rendu', () => { opts.nuit = true; saveOpts(); dayT = 300; tpExplore(261, 1926, 9); }],
+  ['18/12', 'Jardins des villas vus du ciel (orthophoto swisstopo)', 'monde', () => tpExplore(1750, 900, 3.5)],
+  ['18/12', 'Nouvelle Place du Marché (plan VWA) et travaux autour', 'monde', () => { if (MARCHE) { const [x, y] = MARCHE.at(0, 0); tpExplore(x, y, 4.5); } }],
+  ['18/12', 'Ping-pong : on t\'appelle, approche-toi', 'missions', () => { const t = tables.sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (t) tpFoot(t.x + 12, t.y); }],
+  ['18/12', 'Plats selon le resto (plus de fondue chez l\'Indien)', 'missions', () => { mission = null; newMission(); }],
+  ['18/12', 'Nestlé : le sachet mystérieux', 'missions', () => { mission = null; special('nestle'); }],
+  ['18/12', 'Œuvres d\'art entre musées', 'missions', () => { mission = null; special('art'); }],
+  ['18/12', 'Matériel de scène vers un théâtre', 'missions', () => { mission = null; special('scene'); }],
+  ['18/12', 'Fleurs au cimetière', 'missions', () => { mission = null; special('fleurs'); }],
+  ['18/12', 'Pause chez Vélocité', 'missions', () => { mission = null; pauseAt = deliveries - 3; newMission(); }],
+  ['18/12', 'Voiture volée : le conducteur tombe', 'simulation', () => { const c = vehicles.filter(v => v.ai && v.type === 'car').sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (c) { tpFoot(c.x, c.y); player.x = c.x; player.y = c.y; toggleVehicle(); } }],
+  ['18/12', 'Exploration : nom et adresse sous le viseur', 'rendu', () => tpExplore(player.x, player.y, 6)],
+  ['18/12', 'Trains en temps réel (départs de la gare)', 'rendu', () => { const [x, y] = GARE.split(',').map(Number); tpFoot(x, y); banner(`Gare de Vevey : ${trainsLive ? 'horaires en direct' : 'pas de réseau, horaire type'}. Les trains passent avec leur ligne et leur destination.`, 'Vélocité'); }],
+  ['18/12', 'Eau de la Veveyse', 'monde', () => { const w = (M.water || []).sort((a, b) => b.p.length - a.p.length)[0]; if (w) { const q = w.p[w.p.length >> 1]; tpExplore(q[0], q[1], 4); } else banner('Pas encore de données d\'eau'); }],
+  ['18/12', 'Téléportation depuis l\'exploration (Entrée)', 'entrees', () => { tpExplore(player.x, player.y, 6); banner('Vise une voiture avec le viseur et appuie sur Entrée pour monter dedans.', 'Vélocité'); }],
+  ['18/12', 'Génio Délices : « Salut, salut ! »', 'pietons', () => { const g = peds.find(p => p.fixed); if (g) tpFoot(g.x + 14, g.y); }],
+  ['18/12', 'Les passants parlent du Vibiscum', 'pietons', () => { const p = peds.filter(p => !p.fixed && !p.hail).sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (p) say(p, VIBISCUM[Math.random() * VIBISCUM.length | 0], 6); }],
+  ['18/12', 'Actualité de Vevey dans les bulles', 'pietons', () => { const p = peds.filter(p => !p.fixed && !p.hail).sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (p) say(p, newsLine(), 6); }],
+  ['18/12', 'Toute la ville de Vevey', 'monde', () => tpExplore(GW / 2, GH / 2, 0.9)],
+  ['18/12', 'Ping-pong : défi à la table', 'missions', () => { mission = null; newPong(true); }],
+  ['18/12', 'Missions taxi', 'missions', () => { mission = null; newTaxi(); }],
+  ['18/12', 'Mode nuit', 'rendu', () => { opts.nuit = true; saveOpts(); dayT = 300; }],
+  ['18/12', 'Notifications façon téléphone', 'missions', () => banner('Ceci est une notification de test. Les missions arrivent comme ça.', 'Vélocité')],
+  ['18/12', 'Rues piétonnes sous les routes', 'monde', () => { const r = carRoads.find(r => r.pz); if (r) { const [x, y] = xy(r.p[0]); tpExplore(x, y, 7); } }],
+  ['18/12', 'Cheminées moins nombreuses et orientées', 'monde', () => tpExplore(player.x, player.y, 9)],
+  ['18/12', 'Vélo : cercle jaune, sans contour', 'rendu', () => { const b = vehicles.filter(v => v.type === 'bike' && !v.ai).sort((a, c) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(c.x - player.x, c.y - player.y))[0]; if (b) { tpFoot(b.x, b.y); player.x = b.x; player.y = b.y; toggleVehicle(); } }],
+  ['17/12', 'Missions absurdes : « ne renverse pas »', 'missions', () => { mission = null; newMission('renverse'); }],
+  ['17/12', 'Voitures redessinées par modèles', 'rendu', () => { const c = vehicles.find(v => v.type === 'car' && !v.ai && Math.hypot(v.x - player.x, v.y - player.y) < 300) || vehicles.find(v => v.type === 'car'); tpExplore(c.x, c.y, 14); }],
+].map(([d, t, p, go, rem], i) => ({ id: 'j' + i, t: () => `${d} · ${t}`, p, go, rem })); // p : partie du jeu = fichier jeu/<p>.js ; rem : ta remarque, reprise ici (V2), ou 0 = remplacée par une V2 (archivée)
+JOURNAL.push({ id: 'retour', t: () => '← Retour au menu' });
+// lien direct depuis la page de relecture : …/#nouveaute=<slug du titre>
+const slug = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
+{ const h = decodeURIComponent(location.hash).match(/nouveaute=([\w-]+)/); const j = h && JOURNAL.find(j => j.go && slug(j.t().replace(/^\S+ · /, '')) === h[1]);
+  if (j) setTimeout(() => menuAct(j.id), 300); }
+const AVIS_URL = 'https://claude.ai/artifact/M85WYWTJsR3xt4Xyn59c3x#avis';
+// panneau latéral des nouveautés : reste ouvert une fois une nouveauté choisie, on passe à la suivante d'un clic
+// retours de relecture tapés dans le panneau (version locale seulement) : localStorage rr-revue {slug: {v: ok|no, txt}}
+const revue = r => { try { if (r) localStorage.setItem('rr-revue', JSON.stringify(r)); return JSON.parse(localStorage.getItem('rr-revue') || '{}'); } catch { return r || {}; } };
+function sidePanel(cur, fold) {
+  let d = document.getElementById('nouv');
+  if (!d) { d = document.createElement('div'); d.id = 'nouv'; document.body.appendChild(d); if (TOUCH) d.dataset.f = 1; // téléphone : replié en barre « ‹ nouveauté › » en bas, entre joystick et boutons
+    d.style.cssText = (TOUCH ? 'left:50%;transform:translateX(-50%);bottom:calc(56px + env(safe-area-inset-bottom));width:min(380px,52vw);max-height:calc(100% - 120px);font:13px system-ui;'
+      : 'right:8px;top:60px;width:270px;max-height:calc(100% - 120px);font:12px system-ui;') + 'position:fixed;overflow:auto;background:rgba(10,10,14,.85);color:#eee;border:1px solid #444;border-radius:8px;padding:6px;z-index:5;user-select:none;-webkit-user-select:none';
+    d.addEventListener('pointerdown', e => { if (!/TEXTAREA|BUTTON/.test(e.target.tagName)) e.preventDefault(); e.stopPropagation(); });
+    d.addEventListener('keydown', e => e.stopPropagation()); d.addEventListener('keyup', e => e.stopPropagation()); }
+  if (fold != null) { if (fold) d.dataset.f = 1; else delete d.dataset.f; }
+  const tout = JOURNAL.filter(j => j.go), cj = tout.find(j => j.id === cur), js = tout.filter(j => !archive(j)), arch = tout.filter(archive), V2 = '<b style="background:#ffd23a;color:#111;border-radius:4px;padding:0 4px;font-size:10px">V2</b> ';
+  const nav = `<div style="display:flex;align-items:center;gap:6px"><span data-n="-1" style="padding:4px 10px;font-size:18px;cursor:pointer">‹</span><span data-r style="flex:1;text-align:center;color:#ffd23a;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${cj ? (cj.rem ? V2 : '') + cj.t() : '📰 Nouveautés'}</span><span data-n="1" style="padding:4px 10px;font-size:18px;cursor:pointer">›</span><span data-x style="padding:4px 6px;cursor:pointer">✕</span></div>`;
+  const R = revue(), key = j => slug(j.t().replace(/^\S+ · /, '')), mark = j => ({ ok: ' ✅', no: ' ✏️' })[R[key(j)]?.v] || '';
+  const avis = cj ? (r => `<div style="padding:6px;border-top:1px solid #444;margin-top:4px">${cj.rem ? `<div style="color:#bbb;margin-bottom:6px">Ta remarque : « ${cj.rem} »</div>` : ''}<div style="display:flex;gap:6px"><button data-v="ok" style="flex:1;padding:6px;border-radius:6px;border:0;cursor:pointer;background:${r.v === 'ok' ? '#38d16a' : '#333'};color:${r.v === 'ok' ? '#111' : '#eee'}">✓ C'est bon</button><button data-v="no" style="flex:1;padding:6px;border-radius:6px;border:0;cursor:pointer;background:${r.v === 'no' ? '#ff6a55' : '#333'};color:${r.v === 'no' ? '#111' : '#eee'}">✎ À revoir</button></div>
+    <textarea data-txt placeholder="Ce qu'il faudrait changer…" style="width:100%;box-sizing:border-box;margin-top:6px;min-height:52px;background:#1b1d20;color:#eee;border:1px solid #555;border-radius:6px;font:13px system-ui;padding:6px">${(r.txt || '').replace(/</g, '&lt;')}</textarea>
+    <button data-copy style="width:100%;margin-top:4px;padding:6px;border-radius:6px;border:0;background:#ffd23a;color:#111;cursor:pointer">📋 Copier tous mes retours</button></div>`)(R[key(cj)] || {}) : '';
+  const ligne = j => `<div data-j="${j.id}" style="padding:${TOUCH ? 8 : 5}px 6px;border-radius:5px;cursor:pointer;${j.id === cur ? 'background:rgba(255,210,58,.25);color:#ffd23a' : ''}">${j.rem ? V2 : ''}${j.t()}${mark(j)}</div>`;
+  d.innerHTML = nav + avis + (d.dataset.f ? '' : js.map(ligne).join('') + (arch.length ? `<div data-a style="padding:8px 6px;color:#aaa;cursor:pointer">🗄 Archives (${arch.length}) ${d.dataset.arch ? '▾' : '▸'}</div>${d.dataset.arch ? arch.map(ligne).join('') : ''}` : ''));
+  const ta = d.querySelector('[data-txt]'); if (ta) ta.oninput = () => { const r = revue(); (r[key(cj)] ||= {}).txt = ta.value; revue(r); };
+  const go = j => { sidePanel(j.id, TOUCH ? 1 : null); j.go(); };
+  d.onclick = e => { const t = e.target.closest('[data-j],[data-x],[data-r],[data-n],[data-v],[data-copy],[data-a]'); if (!t) return; if (t.dataset.x != null) return d.remove();
+    if (t.dataset.a != null) { if (d.dataset.arch) delete d.dataset.arch; else d.dataset.arch = 1; return sidePanel(cur); }
+    if (t.dataset.v) { const r = revue(), o = (r[key(cj)] ||= {}); o.v = o.v === t.dataset.v ? null : t.dataset.v; revue(r); return sidePanel(cur); }
+    if (t.dataset.copy != null) { const r = revue(); const txt = js.map(j => { const o = r[key(j)]; return j !== cj && archive(j) ? '' : o && (o.v || o.txt) ? `- ${j.p ? '[' + j.p + '] ' : ''}${j.t()} : ${o.v === 'ok' ? 'bon' : o.v === 'no' ? 'à revoir' : ''}${o.txt ? ' — ' + o.txt : ''}` : ''; }).filter(Boolean).join('\n');
+      if (!txt) { t.textContent = 'Aucun retour pour l’instant'; return; }
+      const all = 'Riviera Rodéo, mes retours :\n' + txt, ok = () => { t.textContent = '✓ Copié, colle-le à Claude'; };
+      const vieux = () => { // http (HP de la maison) : navigator.clipboard n'existe pas hors https, on passe par une zone de texte
+        const a = document.createElement('textarea'); a.value = all; a.readOnly = true; a.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(a);
+        a.select(); a.setSelectionRange(0, all.length); const c = document.execCommand('copy'); a.remove(); c ? ok() : (t.textContent = 'Copie refusée'); };
+      navigator.clipboard ? navigator.clipboard.writeText(all).then(ok, vieux) : vieux(); return; }
+    if (t.dataset.r != null) return sidePanel(cur, !d.dataset.f);
+    if (t.dataset.n) { const n = +t.dataset.n, k = tout.indexOf(cj), L = n > 0 ? js : [...js].reverse(), s = L.find(j => (tout.indexOf(j) - k) * n > 0) || L[0]; return s && go(s); }
+    go(JOURNAL.find(j => j.id === t.dataset.j)); };
+}
+sound.muted = !opts.son;
+function menuAct(id) {
+  if (id === 'journal' && TOUCH) { showHelp = false; started = true; page = 0; return sidePanel(null, 0); } // téléphone : liste qui défile
+  if (id === 'journal') { page = 1; sel = 0; return; }
+  if (id === 'reglages') { page = 2; sel = 0; return; }
+  if (id === 'avis') { const a = document.createElement('a'); a.href = AVIS_URL; a.target = '_blank'; a.rel = 'noopener'; a.click(); return; }
+  if (id === 'retour') { page = 0; sel = 0; return; }
+  if (id[0] === 'j' && id.length < 4) { const j = JOURNAL.find(j => j.id === id); page = 0; showHelp = false; started = true; if (!window.PUBLIC) sidePanel(j.id); return j.go(); }
+  if (id === 'jouer') { showHelp = false; started = true; return; }
+  if (id === 'explore') {
+    ex.on = showHelp ? true : !ex.on; Object.assign(ex, { x: cam.x, y: cam.y, z: Math.min(cam.z, 6) }); showHelp = false; started = true; page = 0;
+    return banner(ex.on ? (TOUCH ? 'Exploration : glisse pour bouger, pince pour zoomer' : 'Exploration : flèches ou souris pour bouger, molette pour zoomer, C pour revenir') : 'Retour au jeu');
+  }
+  if (id === 'commandes') { showKeys = !showKeys; return; }
+  opts[id] = !opts[id]; saveOpts();
+  if (id === 'son' && sound.muted === opts.son) sound.toggle();
+  if (id === 'difficile') { hard = opts.difficile; hintBtn(); if (!showHelp) banner(hard ? 'Mode difficile : trouve les adresses toi-même' : 'Mode normal : la flèche te guide'); }
+}
+function menuKey(code) {
+  if (['ArrowUp', 'KeyW'].includes(code)) sel = (sel + L().length - 1) % L().length;
+  else if (['ArrowDown', 'KeyS'].includes(code)) sel = (sel + 1) % L().length;
+  else if (['Enter', 'Space', 'KeyE', 'ArrowLeft', 'ArrowRight'].includes(code)) { menuAct(L()[sel].id); sound.pickup(); }
+  else if (['Escape', 'KeyH'].includes(code)) { if (page) { page = 0; sel = 0; } else { showHelp = false; started = true; } }
+}
+function menuClick(x, y) { const r = menuRows.find(r => y > r.y0 && y < r.y1 && x > r.x0 && x < r.x1); if (r) { sel = r.i; menuAct(L()[r.i].id); } }
+const INTRO = ['Bienvenue à Vevey ! Tu es coursier·ère chez Vélocité.', 'Livre plats, fleurs, œuvres d\'art et sachets mystérieux', 'dans la vraie ville. Emprunte une voiture, un vélo, un bateau…', 'ou promène-toi librement et découvre les commerces.'];
+function help() {
+  const W = innerWidth, H = innerHeight, bw = 520, rh = 34, top = page ? 100 : 100 + INTRO.length * 19 + 10;
+  const bh = top + L().length * rh + (showKeys && page === 2 ? 230 : 0) + 20, sc = Math.min(1, (W - 16) / bw, (H - 16) / bh);
+  const X = (W - bw * sc) / 2, Y = Math.max(8, (H - bh * sc) / 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate(X, Y); ctx.scale(sc, sc);
+  box(0, 0, bw, bh);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffd23a'; ctx.font = 'italic 900 34px system-ui'; ctx.fillText('RIVIERA RODÉO', bw / 2, 38);
+  ctx.fillStyle = '#bbb'; ctx.font = '13px system-ui';
+  if (page) ctx.fillText(page === 1 ? 'Nouveautés : choisis-en une, le jeu t\'y emmène.' : 'Réglages', bw / 2, 70);
+  else { ctx.fillStyle = '#ddd'; ctx.font = '14px system-ui'; INTRO.forEach((t, i) => ctx.fillText(t, bw / 2, 72 + i * 19)); }
+  menuRows = [];
+  L().forEach((m, i) => {
+    const y = top + i * rh, on = m.on && m.on(), hi = i === sel, big = !page;
+    if (hi) { ctx.fillStyle = 'rgba(255,210,58,0.18)'; ctx.beginPath(); ctx.roundRect(16, y, bw - 32, rh - 4, 6); ctx.fill(); }
+    ctx.textAlign = big ? 'center' : 'left'; ctx.font = (hi || big ? 'bold ' : '') + (big ? '18px' : '16px') + ' system-ui'; ctx.fillStyle = hi ? '#ffd23a' : '#eee';
+    ctx.fillText(big ? m.t() : (hi ? '▶ ' : '   ') + m.t(), big ? bw / 2 : 30, y + rh / 2 - 2);
+    if (m.on) { // case à cocher
+      const cx = bw - 52, cy = y + 6; ctx.strokeStyle = hi ? '#ffd23a' : '#aaa'; ctx.lineWidth = 2; ctx.strokeRect(cx, cy, 20, 20);
+      if (on) { ctx.strokeStyle = '#38d16a'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(cx + 4, cy + 10); ctx.lineTo(cx + 9, cy + 15); ctx.lineTo(cx + 17, cy + 4); ctx.stroke(); }
+    }
+    menuRows.push({ i, x0: X + 16 * sc, x1: X + (bw - 16) * sc, y0: Y + y * sc, y1: Y + (y + rh - 4) * sc });
+  });
+  if (showKeys && page === 2) {
+    const keysL = [['Flèches / WASD', 'marcher, conduire'], ['E', 'monter ou descendre'], ['Espace', 'frein à main'], ['Maj', 'courir'],
+      ['Q', 'klaxon'], ['M', 'grande carte'], ['C', 'exploration'], ['P', 'pause'], ['H / Échap', 'ce menu']];
+    keysL.forEach(([k, t], i) => { const y = top + 10 + L().length * rh + i * 24; ctx.textAlign = 'left'; ctx.font = 'bold 14px system-ui'; ctx.fillStyle = '#fff'; ctx.fillText(k, 40, y); ctx.font = '14px system-ui'; ctx.fillStyle = '#ccc'; ctx.fillText(t, 190, y); });
+  }
+  ctx.textAlign = 'center'; ctx.fillStyle = '#888'; ctx.font = '12px system-ui';
+  ctx.fillText(TOUCH ? 'Touche une ligne pour choisir' : '↑ ↓ pour choisir · Entrée pour valider · Échap pour reprendre', bw / 2, bh - 14);
+  ctx.restore(); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+}
+
+// ---------- vérifications au démarrage ----------
+const water = grid.reduce((s, c) => s + (c & WATER ? 1 : 0), 0) / grid.length;
+console.assert(water > 0.03 && water < 0.6, 'part de lac bizarre', water);
+console.assert(onRoad(player.x, player.y), 'départ hors de la route');
+console.assert(vehicles.filter(o => o.ai).length >= 15, 'pas assez de trafic');
+console.assert(vehicles.some(o => !o.ai && o.type !== 'boat' && Math.hypot(o.x - player.x, o.y - player.y) < 40), 'pas de voiture près du départ');
+console.assert(vehicles.filter(o => o.type === 'boat').length >= 3, 'pas assez de bateaux');
+console.assert(peds.length > 50 && sources.length > 20, 'monde trop vide');
+console.log('monde ok', { lac: water.toFixed(2), trafic: vehicles.filter(o => o.ai).length, garees: vehicles.filter(o => !o.ai && o.type !== 'boat').length,
+  bateaux: vehicles.filter(o => o.type === 'boat').length, pietons: peds.length, commerces: sources.length });
+window.__jeu = { places, LIVE, newsLine, tables, special, get NESTLE() { return NESTLE; }, garePt, VELO, JOURNAL, menuAct, get ex() { return ex; }, teleport, get departs() { return departs; }, ROUTES, trainsVisibles, set dayT(v) { dayT = v; }, newPong, newTaxi, tables, get notifs() { return notifs; }, set mission(m) { mission = m; }, pongHit, busLines, snap, shortest, lineRoute,  player, vehicles, peds, keys, get mission() { return mission; }, toggleVehicle, update };
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  requestAnimationFrame(frame); // demandée d'abord : une erreur ne fige plus le jeu
+  try { if (!paused && !showHelp) update(dt); else garageBtn.style.display = 'none'; // pas de bulle d'action sur le menu ou la pause
+  } finally { render(); }
+}
+requestAnimationFrame(frame);
