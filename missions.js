@@ -143,7 +143,7 @@ class Livraison extends Mission { // colis chez un commerce ; contraintes selon 
   }
 }
 class Taxi extends Mission { // un client à prendre au bord de la route, voiture obligatoire et arrêtée
-  get app() { return 'Taxi Charlotte'; }
+  get app() { return 'Taxi Charlot'; }
   texteTemps() { return `Trop tard ! ${this.item[0].toUpperCase() + this.item.slice(1)} ne paiera pas.`; }
   get libelleFin() { return 'Course terminée'; }
   pret() {
@@ -164,7 +164,7 @@ class DefiPong extends Mission { // défi à une table (pas de chrono) puis matc
 // défis vagues : on te dit quoi trouver, pas où ; n'importe quel bon endroit compte, le jeu le reconnaît quand tu arrives devant
 // [appli, phrase, types de lieux (ou points), réplique d'arrivée]
 const ENVIES = [
-  ['Taxi Charlotte', 'Trouve une station-service : la jauge clignote, et l\'employeur aussi', /^fuel$/, 'Plein fait. Le prix du litre, par contre, ne l\'est pas.'],
+  ['Taxi Charlot', 'Trouve une station-service : la jauge clignote, et l\'employeur aussi', /^fuel$/, 'Plein fait. Le prix du litre, par contre, ne l\'est pas.'],
   ['Vélocité', 'Va chez un coiffeur : ta coupe fait peur aux pigeons', /hairdresser/, 'Voilà. Les pigeons reviennent, les compliments aussi.'],
   ['Hubert Mange', 'Ramène-toi dans une boulangerie, ça sent le pain jusque dans le casque', /bakery|pastry/, 'Un croissant « pour goûter ». Puis trois.'],
   ['Vélocité', 'Trouve une pharmacie : le patron a encore éternué sur le planning', /pharmacy|chemist/, 'Mouchoirs, sirop, et une leçon sur le coude.'],
@@ -285,7 +285,7 @@ function pongStep(dt) { // balle : b va de 0 (ton côté) à 1 (l'adversaire)
   if (m.wait > 0) { m.wait -= dt; return; }
   m.b += m.dir * m.sp * dt;
   if (m.dir > 0 && m.b >= 1) { // l'adversaire renvoie (de moins en moins bien quand ça va vite)
-    if (Math.random() < 0.97 - (m.sp - 0.8) * 0.22) { pongVise(m); m.dir = -1; m.b = 1; m.tapOp = 1; m.sp = Math.min(2.2, m.sp * 1.04); sound.step(); if (Math.random() < 0.3) say(mission.op, pick(['Ping !', 'Hop !', 'Tiens !'])); }
+    if (Math.random() < 0.97 - (m.sp - 0.8) * 0.22) { pongVise(m); m.dir = -1; m.b = 1; m.tapOp = 1; m.sp = Math.min(2.2, m.sp * 1.04); sound.pong(); if (Math.random() < 0.3) say(mission.op, pick(['Ping !', 'Hop !', 'Tiens !'])); }
     else pongPoint(1);
   }
   if (m.dir < 0 && m.b < -0.12) pongPoint(0);
@@ -296,7 +296,7 @@ function pongHit() {
   const m = mission.match; if (m.wait > 0 || m.dir > 0) return;
   if (m.b > 0.25) return pongPoint(0, 'Trop tôt !');
   pongVise(m); m.tap = 1;
-  m.dir = 1; m.sp = Math.min(2.2, m.sp * (m.b < 0.1 ? 1.25 : 1.06)); sound.step(); if (m.b < 0.1) say(mission.op, 'Smash !?', 1);
+  m.dir = 1; m.sp = Math.min(2.2, m.sp * (m.b < 0.1 ? 1.25 : 1.06)); sound.pong(); if (m.b < 0.1) say(mission.op, 'Smash !?', 1);
 }
 function pongPoint(me, why) {
   const m = mission.match; me ? m.me++ : m.op++; Object.assign(m, { b: 0.5, dir: Math.random() < 0.5 ? 1 : -1, sp: 0.7, wait: 1.1, y0: 0, y1: rnd(-0.5, 0.5) });
@@ -330,24 +330,43 @@ const garePt = () => { const [x, y] = GARE.split(',').map(Number); return spotAt
 const VELO = (() => { const a = (M.addr || []).find(a => a[2] === 'Rue Louis-Meyer 7'); return a && spotAt(PORTE_VELO[0] - 1.8, PORTE_VELO[1] - 1, 'Vélocité', 'Rue Louis-Meyer 7, entrée rue des Jardins', 'bicycle', '#ff8a1f'); })();
 let pauseAt = 0;
 const kinds = re => places.filter(p => re.test(p.k) || re.test(p.n));
+const MUSEES = [ // [musée, d'où vient l'objet (types OSM ou 'gare'), objets, [aller, livrer]] ; expositions vérifiées le 21/12/2026
+  [/Jenisch/, 'gare', ['un Dubuffet emballé dans trois couches de papier bulle', 'un dessin de Paul Klee (assuré pour une fortune)', 'une gouache de Jean Planque lui-même'], ['Une œuvre de la Collection Jean Planque arrive par le train : récupère $ à @', 'Livre $ au @ pour l\'exposition « Le roman d\'un collectionneur »']],
+  [/Alimentarium/, /supermarket|convenience|greengrocer|deli|butcher|bakery/, ['un panier de courses avec tous ses tickets', 'un kilo de tomates hors saison', 'une tablette de chocolat et sa vraie facture'], ['Achète $ chez « @ »', 'Apporte $ à l\'@ : l\'expo Systema Alimentarium montre le vrai prix de nos aliments']],
+  [/appareil photographique/, /photo|second_hand|antiques|camera/, ['un vieux Bolex à manivelle', 'un appareil à soufflet de 1910', 'un flash à magnésium (ne pas le déclencher)'], ['Va chercher $ chez « @ »', 'Livre $ au @, sans le secouer']],
+  [/Musée historique/, /^school$|kindergarten|college/, ['un vieux pupitre en bois gravé de cœurs', 'une ardoise et ses craies de 1920', 'un globe terrestre d\'école tout cabossé'], ['Une école prête $ : passe le prendre à « @ »', 'Livre $ au @ pour l\'exposition « Bâtir pour instruire » sur les écoles de Vevey']],
+  [/Chaplin/, /costume|clothes|second_hand/, ['un chapeau melon', 'une canne en bambou', 'une paire de chaussures bien trop grandes'], ['Va chercher $ chez « @ »', 'Apporte $ à @ : Charlot en a besoin pour la photo']],
+  [/Musée des Contes/, /books|library/, ['un énorme livre de contes', 'une citrouille (pour le carrosse)', 'une pantoufle de verre, taille 36'], ['Va chercher $ chez « @ »', 'Apporte $ au @, avant minuit']],
+];
 function special(kind) { // missions à thème ; renvoie false si la ville n'a pas ce qu'il faut
   const pr = (from, to, it, k, txt) => { mission = new Livraison({ from, to, item: it, kind: k || '', criT: 4, txt }); banner(`Nouvelle course : ${txt[0][0].toLowerCase() + txt[0].slice(1)}.`, mission.app); return true; };
   if (kind === 'nestle' && NESTLE.length) { const n = pick(NESTLE), g = garePt(), it = pick(['un petit sachet mystérieux', 'une enveloppe « top secret »', 'un échantillon de cacao très rare', 'une capsule prototype']);
     return g && pr(g, n, it, 'casse', [`${n.n} : va chercher ${it} à la gare, sans poser de questions`, `Rapporte ${it} à ${n.n}`]); }
   if (kind === 'art') { const m = kinds(/museum|gallery|^arts_centre$/); if (m.length < 2) return false; const a = pick(m), b = pick(m.filter(x => x.n !== a.n)), it = pick(['un tableau de maître', 'une sculpture en verre', 'une momie (prêtée)', 'une installation vidéo', 'un vase Ming (probablement)']);
     return pr(a, b, it, 'casse', [`Va chercher ${it} chez « ${a.n} »`, `Livre ${it} chez « ${b.n} », sans la moindre rayure`]); }
+  if (kind === 'musee') { // une course par musée, sur son exposition (relevé du 21/12/2026)
+    const L = MUSEES.map(([re, de, its, txt]) => [kinds(re).sort((a, b) => (b.k === 'museum') - (a.k === 'museum'))[0], de, its, txt]).filter(([m, de]) => m && (de === 'gare' || kinds(de).length)); if (!L.length) return false;
+    const [m, de, its, [t1, t2]] = pick(L), a = de === 'gare' ? garePt() : pick(kinds(de)), it = pick(its);
+    return a && pr(a, m, it, 'casse', [t1.replace('$', it).replace('@', a.n), t2.replace('$', it).replace('@', m.n)]); }
   if (kind === 'scene') { const v = kinds(/nightclub|events_venue|music_venue|concert|Rocking|Castillo|Salle/i), t = kinds(/^theatre$/); if (!v.length || !t.length) return false;
     const a = pick(v), b = pick(t.filter(x => x.n !== a.n)) || pick(t), it = pick(['une console de mixage', 'six projecteurs', 'une machine à fumée', 'un piano droit', 'des kilomètres de câbles']);
     return pr(a, b, it, it.includes('piano') || it.includes('console') ? 'casse' : 'presse', [`Va chercher ${it} chez « ${a.n} »`, `Apporte ${it} chez « ${b.n} », la générale commence bientôt`]); }
   if (kind === 'fleurs') { const f = kinds(/florist/), c = M.cemeteries || []; if (!f.length || !c.length) return false;
     const a = pick(f), [x, y, n] = pick(c), to = spotAt(x, y, n === 'le cimetière' ? 'le cimetière' : n, '', 'cemetery', '#6b7280'), it = pick(['une couronne de fleurs', 'des chrysanthèmes', 'un bouquet de roses blanches']);
     return to && pr(a, to, it, 'casse', [`Va chercher ${it} chez « ${a.n} »`, `Dépose ${it} au ${to.n.replace(/^le /, '')}`]); }
+  if (kind === 'favori') { // commerces et ateliers préférés (favoris.js)
+    const lieu = (q, ici) => q === 'ici' ? ici : q === 'gare' ? garePt() : pick(kinds(q).filter(p => p !== ici));
+    const L = FAVORIS.flatMap(f => { const ici = places.find(p => p.n === f.n); return ici ? f.courses.map(c => [ici, ...c]) : []; });
+    for (const [ici, de, vers, its, [t1, t2], fragile] of L.sort(() => Math.random() - 0.5)) {
+      const a = lieu(de, ici), b = lieu(vers, ici), it = pick(its); if (!a || !b || a === b) continue;
+      return pr(a, b, it, fragile ? 'casse' : '', [t1.replace('$', it).replace('@', (de === 'ici' ? b : a).n), t2.replace('$', it).replace('@', (vers === 'ici' ? a : b).n)]); }
+    return false; }
   return false;
 }
 function newMission(want) {
   if (!want && VELO && deliveries - pauseAt >= 3) { pauseAt = deliveries; mission = new Pause({ from: VELO, to: VELO, item: '', kind: 'pause', txt: ['Pause au bureau Vélocité (entrée rue des Jardins)', ''] });
     return banner('Bien roulé ! Passe au bureau pour une pause, il y a du café.', 'Vélocité'); }
-  if (!want) { const r = Math.random(); for (const [k, p] of [['nestle', 0.07], ['art', 0.07], ['scene', 0.07], ['fleurs', 0.06]]) { if (r < p) { if (special(k)) return; break; } } }
+  if (!want) { let r = Math.random(); for (const [k, p] of [['nestle', 0.07], ['art', 0.07], ['musee', 0.08], ['favori', 0.1], ['scene', 0.07], ['fleurs', 0.06]]) { if (r < p) { if (special(k)) return; break; } r -= p; } } // tirage cumulé (avant, seul Nestlé sortait)
   if (want === 'envie') { newEnvie(); return; }
   if (!want && Math.random() < 0.25 && newEnvie()) return;
   if (want && want !== 'renverse') return special(want) || newMission();
@@ -377,47 +396,65 @@ function failMission(text) { mission.echec(text); }
 const notifs = [];
 function banner(t, from = 'Vélocité') { notifs.unshift({ t, from, T: 5.5, age: 0 }); notifs.length = Math.min(notifs.length, 3); sound.ping?.(); }
 
-// ---------- son (synthétisé, rien à télécharger) ----------
+// ---------- son : bruitages enregistrés (jeu/sons, chargés au premier geste) ----------
 const sound = (() => {
-  let ac = null, eng = null, muted = false;
+  let ac = null, out = null, muted = false, eng = null, sir = null, accT = 0, lent = true;
+  const B = {}, NOMS = ['ralenti', 'accelere', 'moto', 'bateau', 'klaxon', 'tuttut', 'dring', 'sirene', 'choc', 'crash', 'pas', 'portiere', 'colis', 'livre', 'rate', 'ping',
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map(i => 'pong' + i), ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => 'aie' + i)];
   function start() {
     if (ac) return;
-    ac = new AudioContext();
-    const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
-    o.type = 'sawtooth'; f.type = 'lowpass'; f.frequency.value = 500; g.gain.value = 0;
-    o.connect(f).connect(g).connect(ac.destination); o.start(); eng = { o, g };
+    ac = new AudioContext(); out = ac.createGain(); out.gain.value = 0.55; out.connect(ac.destination);
+    for (const n of NOMS) fetch(`sons/${n}.mp3`).then(r => r.arrayBuffer()).then(d => ac.decodeAudioData(d)).then(b => B[n] = b).catch(() => {});
   }
-  function tone(freqs, dur, type = 'square', vol = 0.05, step = 0) {
-    if (!ac || muted) return;
-    freqs.forEach((fq, i) => {
-      const t = ac.currentTime + i * step, o = ac.createOscillator(), g = ac.createGain();
-      o.type = type; o.frequency.value = fq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
-    });
+  function play(n, vol = 1, rate = 1) {
+    if (!ac || muted || !B[n]) return;
+    const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = B[n]; s.playbackRate.value = rate; g.gain.value = vol;
+    s.connect(g).connect(out); s.start(); return s;
   }
-  function noise(dur, vol) {
-    if (!ac || muted) return;
-    const b = ac.createBuffer(1, ac.sampleRate * dur, ac.sampleRate), d = b.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
-    const s = ac.createBufferSource(), g = ac.createGain(); g.gain.value = vol;
-    s.buffer = b; s.connect(g).connect(ac.destination); s.start();
+  function sansCouture(b) { // boucle continue : on retire l'attaque et la fin de la prise, puis la fin se fond dans le début
+    const r = b.sampleRate, a = Math.round(0.3 * r), n = b.length - 2 * a, X = Math.min(Math.round(0.6 * r), n >> 2);
+    const o = ac.createBuffer(b.numberOfChannels, n - X, r);
+    for (let c = 0; c < b.numberOfChannels; c++) {
+      const i0 = b.getChannelData(c).subarray(a, a + n), d = o.getChannelData(c);
+      for (let i = 0; i < n - X; i++) d[i] = i < X ? i0[i] * Math.sqrt(i / X) + i0[n - X + i] * Math.sqrt(1 - i / X) : i0[i];
+    }
+    return o;
   }
+  function boucle(n) { // une boucle muette qu'on règle à chaque image
+    B[n + '~'] ||= sansCouture(B[n]);
+    const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = B[n + '~']; s.loop = true; g.gain.value = 0;
+    s.connect(g).connect(out); s.start(); return { n, s, g };
+  }
+  const hasard = (p, k) => p + (1 + Math.random() * k | 0);
   return {
     start, get muted() { return muted; }, toggle() { muted = !muted; }, set muted(m) { muted = m; },
-    engine(on, speed, boat) {
-      if (!eng) return;
-      const t = ac.currentTime;
-      eng.g.gain.setTargetAtTime(on && !muted ? 0.035 : 0, t, 0.1);
-      eng.o.frequency.setTargetAtTime((boat ? 35 : 45) + (speed % 9) * 4 + speed * 2.5, t, 0.08);
+    engine(on, speed, kind) { // à chaque image : moteur du véhicule du joueur + sirène la plus proche
+      if (!ac) return;
+      const t = ac.currentTime, n = kind === 'boat' ? 'bateau' : kind === 'moto' ? 'moto' : 'ralenti';
+      if (B[n] && eng?.n !== n) { eng?.s.stop(); eng = boucle(n); }
+      if (eng) {
+        eng.g.gain.setTargetAtTime(on && !muted ? 0.3 : 0, t, 0.1);
+        eng.s.playbackRate.setTargetAtTime(Math.min(2.2, 0.8 + speed * 0.06), t, 0.1);
+      }
+      if (on && n === 'ralenti' && lent && speed > 3 && t > accT) { play('accelere', 0.35); accT = t + 6; } // démarrage franc
+      lent = speed < 1.5;
+      if (!B.sirene) return;
+      sir ||= boucle('sirene');
+      let d = Infinity; for (const v of vehicles) if (v.urgence && v.ai) d = Math.min(d, Math.hypot(v.x - player.x, v.y - player.y));
+      sir.g.gain.setTargetAtTime(muted ? 0 : 0.35 * Math.max(0, 1 - d / 90) ** 2, t, 0.2);
     },
-    horn: () => tone([392, 466], 0.4, 'square', 0.04),
-    tut: velo => velo ? tone([2100, 2100, 2100], 0.12, 'sine', 0.05, 0.13) : tone([415, 415], 0.16, 'square', 0.05, 0.24), // tut-tut d'une voiture bloquée, dring d'un vélo
-    crash: v => noise(0.35, Math.min(0.4, v / 30)),
-    step: () => noise(0.045, 0.05),
-    pickup: () => tone([660, 880], 0.15, 'square', 0.04, 0.08),
-    ping: () => tone([1320, 1760], 0.07, 'sine', 0.03, 0.06),
-    win: () => tone([523, 659, 784, 1047], 0.18, 'square', 0.04, 0.09),
-    fail: () => tone([330, 262, 196], 0.25, 'triangle', 0.06, 0.14),
+    horn: () => play('klaxon', 0.6),
+    tut: velo => play(velo ? 'dring' : 'tuttut', velo ? 0.4 : 0.5), // tut-tut d'une voiture bloquée, dring d'un vélo
+    crash: v => v < 8 ? play('choc', Math.min(0.7, 0.25 + v / 15)) : play('crash', Math.min(0.9, v / 25)),
+    step: () => play('pas', 0.35, 0.9 + Math.random() * 0.2),
+    pong: () => play(hasard('pong', 8), 0.6), // un rebond au hasard
+    aie: () => play(hasard('aie', 9), 0.8), // passant·e heurté·e
+    porte: () => play('portiere', 0.6),
+    clic: () => { if (!ac || muted) return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.frequency.value = 880; g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06); o.connect(g).connect(out); o.start(); o.stop(t + 0.06); }, // menus
+    pickup: () => play('colis', 0.6),
+    ping: () => play('ping', 0.4),
+    win: () => play('livre', 0.6),
+    fail: () => play('rate', 0.6),
   };
 })();
 

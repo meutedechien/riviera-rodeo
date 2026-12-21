@@ -21,6 +21,13 @@ function newPed(x, y) {
     down: 0, dodge: 0, dx: 0, dy: 0, spin: 0, say: '', sayT: 0, from: null, to: null };
 }
 for (let n = 0; n < 80; n++) { const p = newPed(0, 0); if (placePed(p, null, player)) peds.push(p); }
+// ---------- foules : des flâneur·euses qui restent dans une zone (vont, s'arrêtent, papotent) ----------
+function pointFoule(f) { for (let k = 0; k < 40; k++) { const a = rnd(0, 6.28), d = f.r * Math.sqrt(Math.random()), x = f.x + Math.cos(a) * d, y = f.y + Math.sin(a) * d; if (walkable(x, y) && !(cell(x, y) & ROAD)) return [x, y]; } return null; }
+const FOULES = [];
+{ const zone = (nom, x, y, r, n) => { const c = nearest(x, y, walkable, 80); if (c) FOULES.push({ nom, x: c[0], y: c[1], r, n }); };
+  zone('fourchette', 1016.6, 2293.1, 20, 16); // quai devant la Fourchette
+  if (M.marche) zone('marche', M.marche.reduce((s, q) => s + q[0], 0) / M.marche.length, M.marche.reduce((s, q) => s + q[1], 0) / M.marche.length, 38, 24);
+  for (const f of FOULES) for (let k = 0; k < f.n; k++) { const s = pointFoule(f); if (s) peds.push(Object.assign(newPed(s[0], s[1]), { flane: f, goal: s, pause: rnd(0, 6), sp0: rnd(0.6, 1.1) })); } }
 { // devant Génio Délices (rue du Léman 3) : un gars qui dit salut à chaque passage
   const g = M.pois.find(p => /geniodelices/i.test(p.n));
   if (g) { g.n = 'Génio Délices'; // sur la rue, juste devant la porte : point de rue le plus proche, puis on recule vers la boutique

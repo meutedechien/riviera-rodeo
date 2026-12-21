@@ -13,17 +13,40 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script>PUBLIC = 1</script><script src="data.js?v=1797699294"></script>
-<script src="icones.js?v=1797699294"></script>
-<script src="actu.js?v=1797699294"></script>
-<script src="monde.js?v=1797699294"></script>
-<script src="vehicules.js?v=1797699294"></script>
-<script src="pietons.js?v=1797699294"></script>
-<script src="missions.js?v=1797699294"></script>
-<script src="entrees.js?v=1797699294"></script>
-<script src="simulation.js?v=1797699294"></script>
-<script src="rendu.js?v=1797699294"></script>
-<script src="menu.js?v=1797699294"></script>
-<script src="soiree.js?v=1797699294"></script>
+<div id="charge" style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font:600 17px system-ui;color:#e8e2d4">
+  <div>Riviera Rodéo</div><div style="width:min(70vw,360px);height:8px;border-radius:4px;background:#3a3e45"><div id="barre" style="width:0;height:100%;border-radius:4px;background:#ffd23a;transition:width .2s"></div></div>
+  <div id="etape" style="font-weight:400;font-size:14px;opacity:.7">Téléchargement de la carte…</div></div>
+<script>PUBLIC = 1</script><script src="data.js?v=1797847564" type="charge"></script>
+<script src="favoris.js?v=1797847564" type="charge"></script>
+<script src="jardins.js?v=1797847564" type="charge"></script>
+<script src="icones.js?v=1797847564" type="charge"></script>
+<script src="actu.js?v=1797847564" type="charge"></script>
+<script src="monde.js?v=1797847564" type="charge"></script>
+<script src="vehicules.js?v=1797847564" type="charge"></script>
+<script src="pietons.js?v=1797847564" type="charge"></script>
+<script src="missions.js?v=1797847564" type="charge"></script>
+<script src="entrees.js?v=1797847564" type="charge"></script>
+<script src="simulation.js?v=1797847564" type="charge"></script>
+<script src="rendu.js?v=1797847564" type="charge"></script>
+<script src="menu.js?v=1797847564" type="charge"></script>
+<script src="soiree.js?v=1797847564" type="charge"></script>
+<script>
+// chargement en étapes : la barre avance entre deux scripts (qui gardent leurs globales communes, dans l'ordre)
+(async () => {
+  const barre = document.getElementById('barre'), etape = document.getElementById('etape'), pause = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+  const ETAPES = { data: [0, 50, 'Téléchargement de la carte…'], monde: [52, 80, 'Construction de la ville…'], missions: [84, 94, 'Les commerces ouvrent…'] };
+  const va = (p, t) => { barre.style.width = p + '%'; if (t) etape.textContent = t; };
+  const els = [...document.querySelectorAll('script[type=charge]')], src = el => el.getAttribute('src');
+  const data = URL.createObjectURL(await new Promise((ok, ko) => { const x = new XMLHttpRequest(); x.open('GET', src(els[0])); x.responseType = 'blob';
+    x.onprogress = e => va(Math.min(48, 50 * e.loaded / (e.lengthComputable ? e.total : 5.7e6))); // compressé : la taille annoncée n'est pas celle reçue
+    x.onload = () => x.status < 400 ? ok(x.response) : ko(x.status); x.onerror = ko; x.send(); }));
+  va(52, 'Construction de la ville…'); await pause();
+  // tous téléchargés ensemble, exécutés dans l'ordre (async = false) ; la barre avance entre deux
+  await Promise.all(els.map((el, i) => new Promise((ok, ko) => { const s = document.createElement('script'), nom = src(el).split(/[.?]/)[0], suite = els[i + 1] && ETAPES[src(els[i + 1]).split(/[.?]/)[0]];
+    s.async = false; s.src = i ? src(el) : data; s.onerror = ko; s.onload = () => { if (suite) va(suite[0], suite[2]); else va(ETAPES[nom]?.[1] ?? Math.min(99, parseFloat(barre.style.width) + 2)); ok(); };
+    document.body.appendChild(s); })));
+  document.getElementById('charge').remove();
+})().catch(e => { document.getElementById('etape').textContent = 'Le chargement a échoué : recharge la page.'; console.error(e); });
+</script>
 </body>
 </html>

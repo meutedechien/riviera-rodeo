@@ -3,7 +3,7 @@
 // ---------- dessin ----------
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 let dpr = 1;
-function resize() { dpr = devicePixelRatio || 1; cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
+function resize() { dpr = Math.min(devicePixelRatio || 1, TOUCH ? 1.5 : 9); /* tablette : 1,5 suffit à l'œil, presque deux fois moins de pixels */ cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
 addEventListener('resize', resize); resize();
 const cam = { x: player.x, y: player.y, z: 15 };
 
@@ -144,6 +144,19 @@ function drawCar(v) {
     }
     ctx.restore(); return;
   }
+  if (v.type === 'moto') { // moto vue de dessus : roues, réservoir, pilote casqué penché sur le guidon
+    const me = v === player.inV; ctx.scale(1.2, 1.2);
+    if (me) { ctx.fillStyle = 'rgba(255,210,58,0.35)'; ctx.beginPath(); ctx.arc(0, 0, 1.5, 0, 7); ctx.fill(); }
+    ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.beginPath(); ctx.ellipse(0.15, 0.2, 0.95, 0.32, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#151517'; ctx.fillRect(0.55, -0.1, 0.42, 0.2); ctx.fillRect(-0.95, -0.12, 0.42, 0.24); // pneus
+    ctx.fillStyle = v.color; ctx.beginPath(); ctx.ellipse(0.1, 0, 0.6, 0.24, 0, 0, 7); ctx.fill(); // réservoir et selle
+    ctx.fillStyle = '#26272b'; ctx.beginPath(); ctx.ellipse(-0.3, 0, 0.35, 0.18, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#bfc3c7'; ctx.lineWidth = 0.07; ctx.beginPath(); ctx.moveTo(0.55, -0.42); ctx.lineTo(0.55, 0.42); ctx.stroke(); // guidon
+    ctx.fillStyle = me ? '#ffcc00' : v.shirt ||= pick(['#26272b', '#3d6fb6', '#7a4a2c', '#eee']); ctx.beginPath(); ctx.ellipse(-0.15, 0, 0.25, 0.38, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = me ? '#e8402f' : '#1b1b1d'; ctx.beginPath(); ctx.arc(0.08, 0, 0.2, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(160,200,230,0.6)'; ctx.fillRect(0.18, -0.1, 0.08, 0.2); // casque, visière
+    ctx.fillStyle = '#fff6b8'; ctx.fillRect(0.95, -0.08, 0.1, 0.16); ctx.fillStyle = '#c0282a'; ctx.fillRect(-1, -0.06, 0.06, 0.12);
+    ctx.restore(); return;
+  }
   if (v.type === 'skate') { // planche, roues, et le joueur de profil, qui pousse du pied quand il accélère
     const me = v === player.inV, sp = Math.hypot(v.vx, v.vy); ctx.scale(1.4, 1.4);
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.roundRect(-0.46, -0.08, 1, 0.3, 0.15); ctx.fill();
@@ -163,7 +176,7 @@ function drawCar(v) {
     ctx.fillStyle = '#7b5a3a'; ctx.fillRect(-L * 0.6, -W * 0.6, L * 0.9, W * 1.2);
     ctx.restore(); return;
   }
-  if (v.type === 'car') v.m ??= pick(['berline', 'berline', 'sport', 'cabrio', 'compacte', 'compacte', 'taxi']);
+  if (v.type === 'car' && v.m === undefined) { v.m = Math.random() < 0.06 ? 'taxi' : pick(['berline', 'berline', 'sport', 'cabrio', 'compacte', 'compacte']); if (v.m === 'taxi') v.color = '#f2c230'; } // les taxis sont jaunes
   const m = v.type === 'car' ? v.m : v.type;
   ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.roundRect(-L + 0.3, -W + 0.35, v.l, v.w, 0.5); ctx.fill();
   ctx.fillStyle = '#151517'; // roues qui dépassent un peu
@@ -200,6 +213,16 @@ function drawCar(v) {
   ctx.fillStyle = '#fff6b8'; ctx.fillRect(L - 0.2, -W + 0.15, 0.2, 0.42); ctx.fillRect(L - 0.2, W - 0.57, 0.2, 0.42); // phares
   ctx.fillStyle = '#c0282a'; ctx.fillRect(-L, -W + 0.15, 0.14, 0.4); ctx.fillRect(-L, W - 0.55, 0.14, 0.4);
   if (m !== 'bus') { ctx.fillStyle = shade(v.color, 0.6); ctx.fillRect(L * 0.28, -W - 0.14, 0.22, 0.16); ctx.fillRect(L * 0.28, W - 0.02, 0.22, 0.16); } // rétros
+  if (v.m === 'police' || v.m === 'ambulance' || v.m === 'pompiers' || v.m === 'poste') { // livrées des services
+    const k = v.m === 'police' ? ['#1f4fa8', '#f2c230'] : v.m === 'ambulance' ? ['#2e9e4f', '#f2c230'] : null, q = 0.42;
+    if (k) for (const sy of [-W + 0.02, W - 0.3]) for (let x = -L + 0.1, i = 0; x < L - 0.6; x += q, i++) { ctx.fillStyle = k[i % 2]; ctx.fillRect(x, sy, q, 0.28); } // damier rétroréfléchissant
+    if (v.m === 'ambulance') { ctx.fillStyle = '#d8232a'; ctx.fillRect(-L * 0.4 - 0.15, -0.5, 0.3, 1); ctx.fillRect(-L * 0.4 - 0.5, -0.15, 1, 0.3); }
+    if (v.m === 'pompiers') { ctx.strokeStyle = '#d9dcdf'; ctx.lineWidth = 0.1; ctx.beginPath(); for (const y of [-0.35, 0.35]) { ctx.moveTo(-L + 0.4, y); ctx.lineTo(L * 0.4, y); } for (let x = -L + 0.6; x < L * 0.4; x += 0.5) { ctx.moveTo(x, -0.35); ctx.lineTo(x, 0.35); } ctx.stroke(); } // échelle
+    if (v.m === 'poste') { ctx.fillStyle = '#1b1b1d'; ctx.fillRect(-L * 0.85, -W + 0.05, L * 1.2, 0.12); ctx.fillRect(-L * 0.85, W - 0.17, L * 1.2, 0.12); ctx.fillStyle = '#d8232a'; ctx.fillRect(-L * 0.2, -0.22, 0.44, 0.44); ctx.fillStyle = '#fff'; ctx.fillRect(-0.09, -0.15, 0.06, 0.3); ctx.fillRect(-0.19, -0.03, 0.26, 0.06); } // logo
+    if (v.m !== 'poste') { const on = v.urgence && performance.now() % 500 < 250, gx = v.m === 'pompiers' ? L * 0.6 : v.m === 'police' ? -L * 0.05 : L * 0.25; // gyrophares
+      ctx.fillStyle = on ? '#4aa3ff' : '#1d3f7a'; ctx.fillRect(gx, -0.55, 0.25, 0.4); ctx.fillStyle = !on && v.urgence ? '#4aa3ff' : '#1d3f7a'; ctx.fillRect(gx, 0.15, 0.25, 0.4);
+      if (v.urgence) { ctx.fillStyle = 'rgba(74,163,255,0.18)'; ctx.beginPath(); ctx.arc(gx + 0.12, on ? -0.35 : 0.35, 1.6, 0, 7); ctx.fill(); } }
+  }
   if (v.livre) { // livraison en cours : cartons posés derrière et feux de détresse
     ctx.fillStyle = '#8d939b'; ctx.fillRect(-L - 0.7, -W * 0.8, 0.7, W * 1.6);
     for (const k of v.colis) { ctx.save(); ctx.translate(k.x, k.y); ctx.rotate(k.a); const l = k.s * k.r; ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(-l / 2 + 0.1, -k.s / 2 + 0.12, l, k.s); ctx.fillStyle = k.c; ctx.fillRect(-l / 2, -k.s / 2, l, k.s); ctx.fillStyle = 'rgba(255,240,200,0.7)'; ctx.fillRect(-l / 2, -k.s * 0.09, l, k.s * 0.18); ctx.restore(); }
@@ -258,19 +281,29 @@ function drawTerrasse(tb, t) { // table ronde, chaises, client·es qui lèvent l
     if (boit > 0) { ctx.strokeStyle = g.skin; ctx.lineWidth = 0.1; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(tb.x + Math.cos(g.r + 0.32) * 0.95, tb.y + Math.sin(g.r + 0.32) * 0.95); ctx.lineTo(x, y); ctx.stroke(); }
     ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.arc(x, y, 0.105, 0, 7); ctx.fill(); ctx.fillStyle = g.verre; ctx.beginPath(); ctx.arc(x, y, 0.075, 0, 7); ctx.fill(); }
 }
-// sol en cache : retracer toute la ville à chaque image saccadait (Safari). Deux calques (sous / sur l'eau animée),
-// retracés quand la caméra sort de la marge (placée en avant du véhicule) ou que le zoom change de plus de 6 %.
-const solC = { a: document.createElement('canvas'), b: document.createElement('canvas') };
-function solCache(z, cx, cy, vw, vh, bouge) { // bouge : zoom en cours, on tolère un peu de flou au lieu de tout retracer
-  const c = solC, key = opts.relief + '|' + vertSat.complete + '|' + reliefTiles.every(t => t.im.complete);
-  if (c.key === key && Math.abs(z / c.z - 1) < (bouge ? (cam.z > 30 ? 20 : 0.15) : 0.02) && cx - vw / 2 > c.x0 && cx + vw / 2 < c.x0 + c.w && cy - vh / 2 > c.y0 && cy + vh / 2 < c.y0 + c.h) return c;
-  const v = player.inV, marge = 1.6, W = Math.ceil(vw * marge * z), H = Math.ceil(vh * marge * z); // ponytail: marge fixe, tuiles si les retraçages se voient
+// sol en cache : retracer toute la ville à chaque image saccadait (Safari). Deux calques (sous / sur l'eau animée).
+// Le morceau suivant se prépare à l'avance dans `solN`, une étape par image, puis prend la place de `solC` ;
+// d'un bloc seulement si l'actuel ne couvre plus l'écran (téléportation, démarrage).
+const deuxCalques = () => ({ a: document.createElement('canvas'), b: document.createElement('canvas') });
+let solC = deuxCalques(), solN = deuxCalques(), solJob = null;
+function* preparerSol(c, key, z, cx, cy, vw, vh) {
+  const v = player.inV, marge = 1.6, W = Math.ceil(vw * marge * z), H = Math.ceil(vh * marge * z);
   c.key = key; c.z = z; c.w = W / z; c.h = H / z;
-  c.x0 = cx - c.w / 2 + clamp((v ? v.vx : 0) * 1.5, -vw * 0.25, vw * 0.25); c.y0 = cy - c.h / 2 + clamp((v ? v.vy : 0) * 1.5, -vh * 0.25, vh * 0.25);
+  c.x0 = cx - c.w / 2 + clamp((v ? v.vx : 0) * 3, -vw * 0.22, vw * 0.22); c.y0 = cy - c.h / 2 + clamp((v ? v.vy : 0) * 3, -vh * 0.22, vh * 0.22); // en avant du véhicule
   for (const k of ['a', 'b']) { c[k].width = W; c[k].height = H; c[k].getContext('2d').setTransform(z, 0, 0, z, -c.x0 * z, -c.y0 * z); }
-  const g = c.b.getContext('2d'); paintGround(c.a.getContext('2d'), () => {}, g);
+  const g = c.b.getContext('2d'); yield; yield* peindreSol(c.a.getContext('2d'), () => {}, g); yield;
   g.save(); g.clip(couvre); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-over'; g.drawImage(c.a, 0, 0); g.restore(); // sol complet au-dessus des souterrains
-  return c;
+}
+function solCache(z, cx, cy, vw, vh, bouge) { // bouge : on roule ou le zoom change, un peu de flou toléré
+  const key = opts.relief + '|' + reliefTiles.every(t => t.im.complete), v = player.inV, tol = bouge && cam.z > 30 ? 20 : 0.35;
+  const couvreVue = (c, x, y) => x - vw / 2 > c.x0 && x + vw / 2 < c.x0 + c.w && y - vh / 2 > c.y0 && y + vh / 2 < c.y0 + c.h;
+  const va = c => c.key && Math.abs(z / c.z - 1) < tol && couvreVue(c, cx, cy);
+  const echange = () => { [solC, solN] = [solN, solC]; solJob = null; };
+  if (!solJob && (solC.key !== key || Math.abs(z / solC.z - 1) > (bouge ? tol / 2 : 0.02) || !couvreVue(solC, cx + clamp(v ? v.vx : 0, -vw * 0.2, vw * 0.2), cy + clamp(v ? v.vy : 0, -vh * 0.2, vh * 0.2)))) solJob = preparerSol(solN, key, z, cx, cy, vw, vh); // une seconde d'avance
+  if (solJob && solJob.next().done) echange();
+  if (!va(solC) && solJob) { for (const _ of solJob); echange(); }
+  if (!va(solC)) { for (const _ of preparerSol(solN, key, z, cx, cy, vw, vh)); echange(); }
+  return solC;
 }
 // houle : tuile de reflets sans raccord (sommes de sinus de période entière), une fois pour toutes
 const HOULE = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), d = g.createImageData(256, 256), k = Math.PI / 128;
@@ -328,7 +361,7 @@ function render() {
   ctx.setTransform(z, 0, 0, z, cv.width / 2 - cx * z, cv.height / 2 - cy * z);
   ctx.imageSmoothingEnabled = true;
   const x0 = cx - vw / 2 - 30, x1 = cx + vw / 2 + 30, y0 = cy - vh / 2 - 30, y1 = cy + vh / 2 + 30;
-  const S = solCache(z, cx, cy, vw, vh, Math.abs(cam.z / zCible - 1) > 0.02);
+  const S = solCache(z, cx, cy, vw, vh, sp > 2 || Math.abs(cam.z / zCible - 1) > 0.02); // en roulant : le zoom suit la vitesse, on ne retrace net qu'à l'arrêt
   ctx.drawImage(S.a, S.x0, S.y0, S.w, S.h);
   (() => { // eau vivante : vaguelettes qui scintillent sur le lac, filets de courant sur la Veveyse et les ruisseaux
     const t = performance.now() / 1000;
@@ -367,6 +400,10 @@ function render() {
   { const c = new Path2D(); let n = 0; for (const [x, y] of percees) if (x > x0 && x < x1 && y > y0 && y < y1) { c.moveTo(x + 1.3, y); c.arc(x, y, 1.3, 0, 7); n++; } // ouvertures dans les murets, là où passe un chemin
     if (n) { ctx.save(); ctx.clip(c); ctx.drawImage(S.b, S.x0, S.y0, S.w, S.h); ctx.restore(); } }
   for (const sh of shelters) if (sh.x > x0 && sh.x < x1 && sh.y > y0 && sh.y < y1) drawShelter(sh, P);
+  for (const [x, y, a] of tombes) if (x > x0 && x < x1 && y > y0 && y < y1) { // stèle : une plaque debout en tête de dalle, vue en perspective
+    const c = Math.cos(a), s = Math.sin(a), bx = x + s * 0.9, by = y - c * 0.9, A = [bx - c * 0.42, by - s * 0.42], B = [bx + c * 0.42, by + s * 0.42], [ax, ay] = P(A[0], A[1], 0.9), [qx, qy] = P(B[0], B[1], 0.9);
+    ctx.fillStyle = '#6f6c66'; ctx.beginPath(); ctx.moveTo(...A); ctx.lineTo(...B); ctx.lineTo(qx, qy); ctx.lineTo(ax, ay); ctx.fill();
+    ctx.strokeStyle = '#c9c6bd'; ctx.lineWidth = 0.14; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(qx, qy); ctx.stroke(); }
   for (const c of chantiers) if (c.x1 > x0 && c.x0 < x1 && c.y1 > y0 && c.y0 < y1) {
     ctx.fillStyle = '#b39a72'; ctx.fill(c.path); ctx.fillStyle = 'rgba(90,70,40,0.25)'; for (const [x, y, r] of c.tas) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
     ctx.lineWidth = 0.35; ctx.strokeStyle = '#fff'; ctx.stroke(c.path); ctx.setLineDash([1, 1]); ctx.strokeStyle = '#d8232a'; ctx.stroke(c.path); ctx.setLineDash([]);
@@ -399,6 +436,10 @@ function render() {
   for (const p of peds) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, p.down > 0, t * p.sp * 2);
   for (const o of vehicles) if (o.type === 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10) drawCar(o);
   for (const o of vehicles) if (o.type !== 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10) drawCar(o);
+  for (const p of [...peds, ...(v ? [] : [player])]) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1 && cell(p.x, p.y) & GUE) { // dans la rivière : ronds dans l'eau et éclaboussures
+    ctx.strokeStyle = '#e6f3fb'; ctx.lineWidth = 0.09; for (const k of [0, 0.5]) { const q = (t * 1.2 + k + (p.x % 1)) % 1; ctx.globalAlpha = 0.7 * (1 - q); ctx.beginPath(); ctx.ellipse(p.x, p.y, 0.4 + q * 1.3, 0.3 + q * 1, p.a || 0, 0, 7); ctx.stroke(); }
+    ctx.fillStyle = '#fff'; for (let i = 0; i < 4; i++) { const a = t * 7 + i * 1.7 + p.x, r = 0.45 + 0.25 * Math.sin(t * 9 + i); ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 0.06, 0, 7); ctx.fill(); }
+    ctx.globalAlpha = 1; }
   if (!v && !dessus(player)) drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0);
   const fantomes = ok => { for (const o of vehicles) if (o !== v && o.type !== 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10 && ok(o)) drawCar(o);
     for (const p of peds) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1 && ok(p)) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, p.down > 0, t * p.sp * 2); };
@@ -439,19 +480,17 @@ function render() {
   }
   ctx.globalAlpha = 1;
 
-  ctx.globalAlpha = 0.15; fantomes(e => !e.sous && underBuilding(e.x, e.y)); ctx.globalAlpha = 1; // au loin, on devine à peine qui passe sous les immeubles
-  const ouverts = player.sous ? [] : passages.map(p => [p, passageK(p)]).filter(q => q[1] > 0), dedans = !player.sous && underBuilding(player.x, player.y);
-  for (const [p, k] of ouverts) { // l'immeuble reste plein, seul le couloir s'ouvre : sol, ombre, et ceux qui y passent
-    ctx.save(); ctx.clip(p.path); ctx.globalAlpha = k; ctx.drawImage(S.a, S.x0, S.y0, S.w, S.h); ctx.drawImage(S.b, S.x0, S.y0, S.w, S.h); ctx.fillStyle = 'rgba(20,18,30,0.22)'; ctx.fill(p.path); fantomes(() => true); ctx.restore();
-    ctx.globalAlpha = k; ctx.lineJoin = 'round'; ctx.lineWidth = 0.28; ctx.strokeStyle = 'rgba(25,20,24,0.8)'; ctx.stroke(p.path); ctx.globalAlpha = 1; }
+  ctx.globalAlpha = 0.15; fantomes(e => !e.sous && underBuilding(e.x, e.y)); ctx.globalAlpha = 1; // comme sous un tunnel : on devine qui passe sous les immeubles
+  const dedans = !player.sous && underBuilding(player.x, player.y);
+  for (const p of passages) { const k = player.sous ? 0 : passageK(p); if (k) { ctx.fillStyle = `rgba(20,18,26,${0.16 * k})`; ctx.fill(p.path); } } // l'immeuble reste plein : on devine le couloir, comme la route d'un tunnel
   drawBord(x0, x1, y0, y1);
   // silhouette du joueur par-dessus les toits, pour ne jamais le perdre dans les ruelles
   const sousArbre = M.trees.some(([x, y, r]) => Math.abs(x - player.x) < r && Math.abs(y - player.y) < r && Math.hypot(x - player.x, y - player.y) < r);
-  ctx.globalAlpha = dedans ? 1 : sousArbre ? 0.15 : player.sous ? 0.3 : 0.45; // sous les feuillages, à peine deviné
+  player.voile = (player.voile ?? 0.45) + ((sousArbre ? 0.15 : player.sous || dedans ? 0.3 : 0.45) - (player.voile ?? 0.45)) * 0.08; ctx.globalAlpha = player.voile; // fondu, pas de saut // sous les feuillages, à peine deviné
   if (v) drawCar(v); else drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0);
   ctx.globalAlpha = 1;
   for (const p of peds) if ((p.fixed || p.hail) && !p.down && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, false, 0);
-  if (nuitFixe ?? opts.nuit) night(cx, cy, x0, x1, y0, y1, P, H, vis, ouverts);
+  if (nuitFixe ?? opts.nuit) night(cx, cy, x0, x1, y0, y1, P, H, vis);
   // ---- écran : enseignes, bulles, interface ----
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (mission?.match) { const m = mission.match; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 54px system-ui'; ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.fillStyle = '#fff'; // score en grand
@@ -467,7 +506,7 @@ function render() {
   }
   for (const p of [...stops, ...(mission?.match ? [] : tables), ...(VELO ? [VELO] : [])]) if (pastille(p) && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) { const [sx, sy] = toS(p.x, p.y); drawBlip(p, sx, sy, p === tg && !hideTg() ? 26 : 18); }
   if (!epure) for (const [tr, x, y] of trainsVus) { // étiquette du train : ligne, destination, retard
-    const [sx, sy] = toS(x, y), t = `🚆 ${tr.d.n} → ${tr.d.to}${tr.d.delay ? ` (+${tr.d.delay} min)` : ''}${tr.quai ? ' · à quai' : ''}`;
+    const [sx, sy] = toS(x, y), t = `🚆 ${tr.d.n} → ${tr.d.to}${tr.d.delay ? ` (+${tr.d.delay} min)` : ''}${tr.quai ? ` · à quai${tr.d.voie ? ' ' + tr.d.voie : ''}` : tr.d.voie && tr.d.t > Date.now() ? ` · voie ${tr.d.voie}` : ''}`;
     ctx.font = 'bold 12px system-ui'; const w = ctx.measureText(t).width + 14; box(sx - w / 2, sy - 34, w, 20); ctx.fillStyle = '#fff'; ctx.fillText(t, sx, sy - 24);
   }
   const moi = [...vehicles.filter(o => o.tutT > 0).map(o => ({ x: o.x, y: o.y - 2, say: o.type === 'bike' ? 'Dring dring !' : 'Tut-tut !', sayT: 1 })), ...(player.sayT > 0 ? [{ x: (v || player).x, y: (v || player).y - 4, say: player.say, sayT: player.sayT }] : [])];
@@ -529,7 +568,7 @@ function render() {
     ctx.font = 'bold 14px system-ui'; const lines = wrap(n.t, nw - 66), nh = 30 + lines.length * 18;
     ctx.globalAlpha = a; ctx.save(); ctx.translate(0, (slide - 1) * 30);
     ctx.fillStyle = 'rgba(245,245,247,0.96)'; ctx.beginPath(); ctx.roundRect(nx, ny, nw, nh, 14); ctx.fill();
-    ctx.drawImage(blip({ 'Lo Police': 'police', 'Taxi Charlotte': 'taxi', 'Hubert Mange': 'restaurant', 'Ding Dông': 'shop', 'Ping-pong': 'ping-pong' }[n.from] || 'bicycle', { 'Lo Police': '#27408b', 'Taxi Charlotte': '#e0a800', 'Hubert Mange': '#e5533d', 'Ding Dông': '#2f7fd8', 'Ping-pong': '#1f8a5b' }[n.from] || '#ff8a1f', Math.round(34 * dpr)), nx + 11, ny + 11, 34, 34);
+    ctx.drawImage(blip({ 'Police Riviera': 'police', 'Taxi Charlot': 'taxi', 'Hubert Mange': 'restaurant', 'Ding Dông': 'shop', 'Ping-pong': 'ping-pong' }[n.from] || 'bicycle', { 'Police Riviera': '#27408b', 'Taxi Charlot': '#e0a800', 'Hubert Mange': '#e5533d', 'Ding Dông': '#2f7fd8', 'Ping-pong': '#1f8a5b' }[n.from] || '#ff8a1f', Math.round(34 * dpr)), nx + 11, ny + 11, 34, 34);
     ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = '#777'; ctx.font = '11px system-ui';
     ctx.fillText(`${n.from.toUpperCase()} · ${n.age < 3 ? 'maintenant' : 'il y a ' + Math.round(n.age) + ' s'}`, nx + 54, ny + 9);
     ctx.fillStyle = '#111'; ctx.font = 'bold 14px system-ui'; lines.forEach((l, i) => ctx.fillText(l, nx + 54, ny + 25 + i * 18));
@@ -628,6 +667,21 @@ const ROUTES = {
 };
 for (const k in ROUTES) { const R = ROUTES[k]; if (!R.r) { delete ROUTES[k]; continue; } // distance de l'arrêt en gare le long du trajet
   R.sGare = R.stop ? R.r.c[R.r.pts.findIndex(p => p[0] + ',' + p[1] === GARE)] : 0; }
+// voies de la gare : les voies parallèles près du quai, la 1 le long du bâtiment (côté lac), puis 2, 3, 4 en s'éloignant
+const VOIES = (() => { const [gx, gy] = GARE.split(',').map(Number), out = [];
+  for (const l of M.rails) { let best = 1e9, bp = null; for (let i = 1; i < l.length; i++) { const [ax, ay] = l[i - 1], [bx, by] = l[i], dx = bx - ax, dy = by - ay, t = clamp(((gx - ax) * dx + (gy - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1), x = ax + dx * t, y = ay + dy * t, d = Math.hypot(x - gx, y - gy); if (d < best) { best = d; bp = [x, y, Math.atan2(dy, dx)]; } }
+    if (best > 40 || Math.abs(Math.sin(bp[2] - 0.68)) > 0.3) continue;
+    const s = (bp[0] - gx) * -Math.sin(0.68) + (bp[1] - gy) * Math.cos(0.68), v = l.map(p => p[0] + ',' + p[1]).sort((a, b) => { const [ax, ay] = a.split(',').map(Number), [bx, by] = b.split(',').map(Number); return Math.hypot(ax - bp[0], ay - bp[1]) - Math.hypot(bx - bp[0], by - bp[1]); })[0];
+    if (!out.some(o => Math.abs(o.s - s) < 2.5)) out.push({ s, v }); }
+  return out.filter(o => railPath(o.v, GARE)).sort((a, b) => b.s - a.s).map(o => o.v); })(); // reliées au réseau CFF (pas le MVR)
+const routeVoie = {}; // trajet passant par le quai annoncé (sinon le trajet de base)
+function routeDe(d) {
+  const R = ROUTES[d.dir], v = d.voie && VOIES[Math.min(d.voie, VOIES.length) - 1]; if (!R || !v || !R.stop && d.dir !== 'vignes') return R; // voie 4 : la plus éloignée que la carte connaisse
+  const k = d.dir + '|' + v; if (k in routeVoie) return routeVoie[k] || R;
+  const fin = { ouest: [RAIL_END.est, RAIL_END.ouest], est: [RAIL_END.ouest, RAIL_END.est], vignes: [null, RAIL_END.vignes] }[d.dir];
+  const pts = fin[0] ? join(railPath(fin[0], v), railPath(v, fin[1])) : railPath(v, fin[1]), r = mkRoute(pts);
+  return (routeVoie[k] = r ? { r, stop: R.stop, sGare: R.stop ? r.c[r.pts.findIndex(p => p[0] + ',' + p[1] === v)] : 0 } : null) || R;
+}
 const dirOf = (next, cat) => /Vignerons|Blonay|Pléiades/.test(next) ? 'blonay' : /Chexbres/.test(next) ? 'vignes' : /Montreux|Tour-de-Peilz|Clarens|Villeneuve|Burier/.test(next) ? 'est' : 'ouest';
 const trainLen = (cat, dir) => dir === 'blonay' ? 30 : dir === 'vignes' ? 50 : cat === 'IR' || cat === 'IC' ? 200 : cat === 'RE' ? 150 : 75;
 let departs = [], trainsLive = false;
@@ -635,7 +689,7 @@ async function chargerTrains() {
   try {
     const r = await fetch('https://transport.opendata.ch/v1/stationboard?station=Vevey&limit=40'), d = await r.json(), now = Date.now();
     const neu = d.stationboard.map(e => { const next = e.passList[1]?.station?.name || ''; return { cat: e.category, n: e.category + ' ' + e.number, to: e.to, next,
-      dir: dirOf(next), t: (e.stop.departureTimestamp + (e.stop.delay || 0) * 60) * 1000, delay: e.stop.delay || 0 }; });
+      dir: dirOf(next), voie: parseInt(e.stop.platform) || 0, t: (e.stop.departureTimestamp + (e.stop.delay || 0) * 60) * 1000, delay: e.stop.delay || 0 }; });
     departs = [...departs.filter(x => x.t > now - 300000 && !neu.some(y => y.n === x.n && y.to === x.to && Math.abs(y.t - x.t) < 900000)), ...neu]; trainsLive = true;
   } catch { if (!trainsLive) horaireType(); }
 }
@@ -644,13 +698,13 @@ function horaireType() { // sans réseau : la cadence de la gare (relevée le 18
   const T = [[33, 'R 7', 'Palézieux', 'vignes'], [35, 'R 35', 'Blonay', 'blonay'], [36, 'R 3', 'Vallorbe', 'ouest'], [39, 'R 1', 'Grandson', 'ouest'], [45, 'RE 33', 'Annemasse', 'ouest'],
     [46, 'RE 33', 'Martigny', 'est'], [49, 'R 2', 'Bex', 'est'], [56, 'IR 90', 'Genève-Aéroport', 'ouest'], [3, 'IR 90', 'Brig', 'est'], [3, 'R 4', 'Vallorbe', 'ouest'],
     [5, 'R 35', 'Les Pléiades', 'blonay'], [10, 'R 2', 'Grandson', 'ouest'], [14, 'RE 33', 'Annemasse', 'ouest'], [16, 'RE 33', 'St-Maurice', 'est'], [19, 'R 1', 'Bex', 'est']];
-  departs = []; for (let k = -1; k < 3; k++) for (const [m, n, to, dir] of T) departs.push({ cat: n.split(' ')[0], n, to, dir, t: h.getTime() + (k * 60 + m) * 60000, delay: 0 });
+  departs = []; for (let k = -1; k < 3; k++) for (const [m, n, to, dir] of T) departs.push({ cat: n.split(' ')[0], n, to, dir, voie: { ouest: 1, est: 2, vignes: 4 }[dir] || 0, t: h.getTime() + (k * 60 + m) * 60000, delay: 0 });
 }
 chargerTrains(); setInterval(chargerTrains, 60000);
 const fT = dt => dt < 10 ? 1.1 * dt * dt : 110 + 22 * (dt - 10); // 22 m/s (80 km/h), freinage et démarrage sur 110 m
 function trainsVisibles() {
   const now = Date.now(), out = [];
-  for (const d of departs) { const R = ROUTES[d.dir]; if (!R) continue;
+  for (const d of departs) { const R = routeDe(d); if (!R) continue;
     const dt = (now - d.t) / 1000, dwell = R.stop ? 45 : 90; let s;
     if (dt >= 0) s = R.sGare + fT(dt); else if (dt > -dwell) s = R.sGare; else if (R.stop) s = R.sGare - fT(-dt - dwell); else continue;
     const len = trainLen(d.cat, d.dir); if (s < 0 || s - len > R.r.c.at(-1)) continue;
@@ -694,7 +748,7 @@ const glow = sprite(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 3
 const warm = sprite(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,200,120,0.9)'); r.addColorStop(1, 'rgba(255,170,80,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
 const cone = sprite(128, 64, g => { const r = g.createLinearGradient(0, 0, 128, 0); r.addColorStop(0, '#fff'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.beginPath(); g.moveTo(0, 26); g.lineTo(128, 0); g.lineTo(128, 64); g.lineTo(0, 38); g.fill(); });
 const nCv = document.createElement('canvas'), nx = nCv.getContext('2d');
-function night(cx, cy, x0, x1, y0, y1, P, H, vis, ouverts = []) {
+function night(cx, cy, x0, x1, y0, y1, P, H, vis) {
   const k = nightK(); if (!k) return;
   if (nCv.width !== cv.width || nCv.height !== cv.height) { nCv.width = cv.width; nCv.height = cv.height; }
   const m = ctx.getTransform(), inV = (x, y, e = 0) => x > x0 - e && x < x1 + e && y > y0 - e && y < y1 + e;
@@ -723,6 +777,5 @@ function night(cx, cy, x0, x1, y0, y1, P, H, vis, ouverts = []) {
     nx.globalCompositeOperation = 'source-over'; nx.fillStyle = nx.strokeStyle = dark; f(); };
   refill(() => nx.fill('nonzero'));
   refill(() => { nx.lineWidth = 8; nx.lineCap = 'butt'; nx.stroke(railBridges); for (const b of railPonts) if (inV(b.x0, b.y0, 60)) nx.fill(b.path); }); // sous les ponts du train
-  nx.globalCompositeOperation = 'destination-out'; for (const [p, o] of ouverts) { nx.fillStyle = `rgba(0,0,0,${0.55 * o})`; nx.fill(p.path); } nx.globalCompositeOperation = 'source-over'; // couloir ouvert : éclairé
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(nCv, 0, 0); ctx.setTransform(m);
 }

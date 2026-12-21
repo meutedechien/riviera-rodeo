@@ -19,7 +19,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyE' && mission?.match) return pongEnd('Déjà ? Bon…', 'Match abandonné.');
   if (e.code === 'KeyX') return menuAct('difficile');
   if (e.code === 'KeyI' && (hard || mission?.envie) && mission?.hint) return banner('💡 Indice déjà pris : la flèche reste affichée pour cette course.', mission.app);
-  if (e.code === 'KeyI' && (hard || mission?.envie) && mission && !mission.hint && !mission.match) { mission.hint = true; sound.pickup(); return banner(mission.envie ? '💡 Indice : la flèche montre le plus proche. Pourboire divisé par deux !' : '💡 Indice : la flèche est revenue. Tarif normal pour cette course.', mission.app); }
+  if (e.code === 'KeyI' && (hard || mission?.envie) && mission && !mission.hint && !mission.match) { mission.hint = true; sound.clic(); return banner(mission.envie ? '💡 Indice : la flèche montre le plus proche. Pourboire divisé par deux !' : '💡 Indice : la flèche est revenue. Tarif normal pour cette course.', mission.app); }
   if (e.code === 'KeyC') return menuAct('explore');
   if (ex.on) { if (e.code === 'Enter' || e.code === 'KeyE') teleport(); if (e.code === 'KeyH' || e.code === 'Escape') showHelp = true; return; }
   if (['KeyE', 'KeyF', 'Enter'].includes(e.code)) toggleVehicle();
@@ -52,18 +52,20 @@ if (TOUCH) {
   tc = document.createElement('div'); document.body.appendChild(tc);
   tc.innerHTML = `<style>
     #tc{position:fixed;inset:0;pointer-events:none;z-index:4;font:600 15px system-ui;color:#fff}
-    #tc .j{position:absolute;left:calc(18px + env(safe-area-inset-left));bottom:calc(22px + env(safe-area-inset-bottom));width:130px;height:130px;border-radius:50%;background:rgba(0,0,0,.25);border:2px solid rgba(255,255,255,.35);pointer-events:auto;touch-action:none}
-    #tc .k{position:absolute;left:41px;top:41px;width:48px;height:48px;border-radius:50%;background:rgba(255,210,58,.75)}
-    #tc .bs{position:absolute;right:calc(14px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,64px);gap:10px;pointer-events:auto}
-    #tc button{width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.4);background:rgba(18,20,26,.6);color:#fff;font:600 13px system-ui;touch-action:none;-webkit-user-select:none;user-select:none}
+    #tc .j{position:absolute;left:calc(18px + env(safe-area-inset-left));bottom:calc(22px + env(safe-area-inset-bottom));width:130px;height:130px;border-radius:50%;background:rgba(22,24,30,.28);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border:1.5px solid rgba(255,255,255,.25);pointer-events:auto;touch-action:none}
+    #tc .k{position:absolute;left:41px;top:41px;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+    #tc .bs{position:absolute;right:calc(14px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,58px);gap:12px;pointer-events:auto}
+    #tc button{width:58px;height:58px;border-radius:50%;border:1.5px solid rgba(255,255,255,.25);background:rgba(22,24,30,.42);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);color:#fff;font:600 10px system-ui;line-height:1.1;padding:0;touch-action:none;-webkit-user-select:none;user-select:none}
+    #tc button b{display:block;font-size:21px;line-height:1.15;font-weight:400}
+    #tc button:active{background:rgba(255,255,255,.35)}
     #tc .menu{position:absolute;left:calc(10px + env(safe-area-inset-left));top:calc(58px + env(safe-area-inset-top));width:44px;height:44px;pointer-events:auto}
     @media (orientation:portrait){#nouv{bottom:calc(190px + env(safe-area-inset-bottom)) !important;width:calc(100% - 24px) !important;max-height:calc(100% - 280px) !important}}
     #tc[data-ep="1"] .jeu:not([data-k="Space"]):not([data-k="KeyQ"]){display:none}
     #tc[data-ex="1"] .j,#tc[data-ex="1"] .jeu,#tc:not([data-ex="1"]) .exb{display:none}
   </style><div class="j"><div class="k"></div></div>
-  <div class="bs"><button class="jeu" data-k="KeyE">Monter<br>sortir</button><button class="jeu" data-k="Space" data-h>Frein</button>
-  <button class="jeu" data-k="KeyQ">Klaxon</button><button class="jeu" data-k="KeyM">Carte</button><button class="jeu" data-k="KeyI">💡<br>Indice</button>
-  <button class="exb" data-k="Enter">Aller<br>ici</button><button class="exb" data-k="KeyC">Retour</button></div>
+  <div class="bs"><button class="jeu" data-k="KeyE"><b>🚪</b>Monter</button><button class="jeu" data-k="Space" data-h><b>✋</b>Frein</button>
+  <button class="jeu" data-k="KeyQ"><b>📯</b>Klaxon</button><button class="jeu" data-k="KeyM"><b>🗺</b>Carte</button><button class="jeu" data-k="KeyI"><b>💡</b>Indice</button>
+  <button class="exb" data-k="Enter"><b>📍</b>Aller ici</button><button class="exb" data-k="KeyC"><b>↩</b>Retour</button></div>
   <button class="menu" data-k="KeyH">☰</button>`;
   tc.id = 'tc'; setTimeout(hintBtn);
   tc.querySelectorAll('button').forEach(b => {
@@ -82,6 +84,22 @@ if (TOUCH) {
   addEventListener('pointermove', e => { if (e.pointerId === jid) stickAt(e); });
   for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => { if (e.pointerId !== jid) return; jid = null; K.style.transform = ''; stick = null; for (const k of DIRS) keys.delete(k); });
 }
+
+// ---------- manette (PS4 et autres, disposition standard) : chaque bouton devient une touche du clavier ----------
+let padStick = false; const padOn = {};
+(function manette() {
+  requestAnimationFrame(manette);
+  const g = [...(navigator.getGamepads?.() || [])].find(Boolean); if (!g) return;
+  const b = i => (g.buttons[i]?.value || 0) > 0.3, ax = i => Math.abs(g.axes[i] || 0) > 0.2 ? g.axes[i] : 0, sx = ax(0), sy = ax(1), menu = showHelp || paused || showMap;
+  const etat = { // △ monter · ✕ frein (menu : valider) · ○ klaxon (menu : retour) · ▢ courir · R2/L2 gaz et frein · L1 indice · R1 planche · Options menu · Share carte · pavé explorer
+    KeyE: b(3), Space: b(0) && !menu && !ex.on, Enter: b(0) && (menu || ex.on), KeyQ: b(1) && !menu, Escape: b(1) && menu, ShiftLeft: b(2), KeyW: b(7), KeyS: b(6), KeyI: b(4), KeyK: b(5),
+    KeyH: b(9), KeyM: b(8), KeyC: b(17), KeyP: b(16),
+    ArrowUp: b(12) || (menu || ex.on) && sy < -0.5, ArrowDown: b(13) || (menu || ex.on) && sy > 0.5,
+    ArrowLeft: b(14) || (player.inV || ex.on) && sx < -0.25, ArrowRight: b(15) || (player.inV || ex.on) && sx > 0.25 };
+  for (const k in etat) if (!!padOn[k] !== etat[k]) { padOn[k] = etat[k]; key(k, etat[k]); }
+  const pied = !player.inV && !ex.on && !menu && Math.hypot(sx, sy) > 0.25; // à pied : déplacement analogique, comme le joystick tactile
+  if (pied) { stick = { x: sx, y: sy, m: Math.min(1, Math.hypot(sx, sy)) }; padStick = true; } else if (padStick) { stick = null; padStick = false; }
+})();
 
 function honk() {
   leger(player.inV) ? sound.tut(true) : sound.horn();
@@ -108,7 +126,7 @@ function toggleVehicle() {
     const c = Math.cos(v.a), s = Math.sin(v.a);
     for (let r = v.w / 2 + 0.8; r < 9; r += 0.6) for (const [dx, dy] of [[s, -c], [-s, c], [-c, -s], [c, s]]) {
       const x = v.x + dx * r, y = v.y + dy * r;
-      if (walkable(x, y)) { player.x = x; player.y = y; player.inV = null; return; }
+      if (walkable(x, y)) { player.x = x; player.y = y; player.inV = null; if (!leger(v) && v.type !== 'boat') sound.porte(); return; }
     }
     return banner('Impossible de sortir ici : approche-toi du bord');
   }
@@ -127,7 +145,7 @@ function toggleVehicle() {
     const a0 = best.a, s = nearest(best.x, best.y, (x, y) => [0, 0.3, -0.3, 0.8, -0.8, Math.PI / 2].some(d => fits(best, x, y, a0 + d) && (best.a = a0 + d, true)), 15);
     if (s) [best.x, best.y] = s;
   }
-  best.livre = false; player.inV = best;
+  best.livre = false; player.inV = best; if (!leger(best) && best.type !== 'boat') sound.porte();
 }
 
 function underCross() { return vehicles.find(o => Math.hypot(o.x - ex.x, o.y - ex.y) < o.l / 2 + 1.2); }

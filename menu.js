@@ -28,6 +28,30 @@ const L = () => page === 1 ? JOURNAL.filter(j => !archive(j)) : page === 2 ? MAI
 const tpFoot = (x, y) => { if (mission?.match) mission = mission.prev || null; if (player.inV) player.inV = null; const s = nearest(x, y, walkable, 40) || [x, y]; player.x = s[0]; player.y = s[1]; cam.x = s[0]; cam.y = s[1]; ex.on = false; };
 const tpExplore = (x, y, z) => { if (mission?.match) mission = mission.prev || null; ex.on = true; Object.assign(ex, { x, y, z }); };
 const JOURNAL = [
+  ['21/12', 'Manette PS4 : △ monter, ✕ frein, ○ klaxon, R2/L2 gaz et frein, ▢ courir, Options menu', 'entrees', () => banner('Branche la manette (USB ou Bluetooth), puis appuie sur un bouton.'), 'rend le jeu jouable avec une manette de PlayStation 4'],
+  ['21/12', 'Taxis jaunes, police, poste, ambulance, pompiers (gyrophares) et motos', 'vehicules', () => { const c = vehicles.filter(v => v.urgence || v.type === 'moto').sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (c) tpExplore(c.x, c.y, 9); }, 'des véhicules de la poste, de police, des ambulances, des camions de pompiers, ainsi que des motos'],
+  ['21/12', 'Trains : chacun part de son vrai quai (voie 1, 2, 4…)', 'rendu', () => { const [x, y] = GARE.split(',').map(Number); tpExplore(x + 10, y - 12, 6); }, 'le bon quai, ça serait super'],
+  ['21/12', 'Veveyse : on la traverse à pied (ronds dans l’eau), pas en voiture', 'monde', () => tpFoot(257, 1905), 'la traverser à pied avec des effets d’eau, mais pas en voiture'],
+  ['21/12', 'Cimetières : des rangées de tombes', 'monde', () => { const c = (M.cemeteries || [])[0]; if (c) tpExplore(c[0], c[1], 7); }, 'mets des tombes'],
+  ['21/12', 'Chantiers : formes biscornues sur la Place du Marché, et en ville les vrais travaux (Crosets, quai de la Veveyse…)', 'monde', () => tpExplore(1236, 819, 8), 'les autres en ville doivent correspondre aux travaux réels'],
+  ['21/12', 'Jardins nets (contours dessinés), relief plus discret', 'monde', () => tpExplore(1000, 1400, 4), 'trop flou et pixelisé'],
+  ['21/12', 'Voies ferrées : ballast uni, sans pixels', 'monde', () => { const [x, y] = GARE.split(',').map(Number); tpExplore(x, y, 10); }, 'le terrain est fou et pixelisé'],
+  ['21/12', 'Passages sous les immeubles : on voit légèrement à travers, sans trou', 'rendu', () => { const p = passages.find(p => p.r.n === 'Ruelle de l\'Ancien Port') || passages[0]; tpFoot(...xy(p.r.p[0])); }, 'on dirait que le toit a un trou'],
+  ['21/12', 'Souterrains : on ne ressort que par les bouches (fini les murs du pont de la gare)', 'simulation', () => tpFoot(738, 1672), 'on peut sortir du souterrain contre les murs'],
+  ['21/12', 'Sous les arbres : la silhouette apparaît en fondu', 'rendu', () => banner('Passe sous un arbre : ta silhouette apparaît doucement.'), 'ça doit se faire progressivement'],
+  ['21/12', 'Vélocité : 6 vélos de couleurs différentes', 'vehicules', () => tpFoot(VELO.tx, VELO.ty), 'mets-en 6, de couleurs différentes'],
+  ['21/12', 'Police Riviera et Taxi Charlot', 'missions', () => banner('Piéton bousculé : amende de 20 CHF (pour de faux)', 'Police Riviera'), 'Police Riviera ; Taxi Charlot'],
+  ['21/12', 'Bulles d’action plus légères', 'vehicules', () => banner('Approche-toi d’un véhicule : la bulle est plus discrète.'), 'plus léger'],
+  ['21/12', 'Joystick : marche arrière en tirant vers le bas à l’arrêt', 'simulation', () => banner('Au téléphone : arrête-toi et tire le joystick vers l’arrière.'), 'il n’y a pas de marche arrière'],
+  ['21/12', 'Téléphone : boutons redessinés (icône + mot, translucides)', 'entrees', () => banner('Ouvre le jeu sur ton téléphone pour voir les nouveaux boutons.'), 'les boutons ne sont pas beaux'],
+  ['21/12', 'Musées : une course par musée, sur son exposition du moment (Planque au Jenisch, vrai prix des aliments à l’Alimentarium…)', 'missions', () => { mission = null; special('musee'); }, 'des missions en rapport avec chaque musée et exposition'],
+  ['21/12', 'Bruitages enregistrés : moteurs, moto, bateau, sirène qui approche, klaxon, sonnette, portières, crashs, cris des passant·es, rebonds de ping-pong', 'son', () => { sound.start(); sound.horn(); }, 'les bruitages enregistrés à la place des sons synthétisés'],
+  ['21/12', 'Moteurs et sirène en continu : la boucle ne s\'entend plus', 'son', () => { sound.start(); }, 'le son des véhicules en continu'],
+  ['21/12', 'Foules : du monde devant la Fourchette et sur la Place du Marché', 'pietons', () => { const f = FOULES[0]; if (f) tpFoot(f.x, f.y); }, 'des endroits où il y a plus de monde'],
+  ['21/12', 'Au bout d\'une rue, les voitures font demi-tour (ou se garent) au lieu de disparaître', 'vehicules', () => {}, 'les véhicules qui disparaissent au bout des rues'],
+  ['21/12', 'Favoris : courses pour l\'atelier Midi XIII (Adrien Moretti, scénographe) et Félixette (bâche, rue du Jura)', 'missions', () => { const p = places.find(p => p.n === 'Félixette'); if (p) tpFoot(p.tx, p.ty); }, 'des missions pour l\'atelier de M. Moretti et Félixette'],
+  ['20/12', 'Chargement : barre de progression, démarrage plus rapide', 'index', () => location.reload(), 'mettre une barre de progression aussi pour le chargement'],
+  ['20/12', 'iPad : plus de saccades en roulant (le sol se prépare à l’avance)', 'rendu', () => banner('Roule un moment : plus d’à-coups.'), 'il saccade un peu de temps en temps'],
   ['19/12', 'Soirée Léon : écran épuré pour projeter, P ouvre les réglages (commentaires, vue, circulation, pilote automatique)', 'soiree', () => menuAct('leon'), 'un mode épuré pour montrer la soirée à l’écran'],
   ['19/12', 'Passages sous les immeubles : seul le couloir s’ouvre, l’immeuble reste plein', 'monde', () => { const p = passages.find(p => p.r.n === 'Ruelle de l\'Ancien Port') || passages[0]; tpFoot(...xy(p.r.p[0])); banner('Entre dans le passage, juste à côté.'); }, 'passages sous les immeubles : à revoir'],
   ['19/12', 'Aide à l’écran : klaxon, frein, courir, explorer, planche', 'rendu', () => banner('Monte dans un véhicule : les touches affichées changent.'), 'rajoute l’aide klaxonne et autre'],
@@ -187,7 +211,7 @@ function menuAct(id) {
 function menuKey(code) {
   if (['ArrowUp', 'KeyW'].includes(code)) sel = (sel + L().length - 1) % L().length;
   else if (['ArrowDown', 'KeyS'].includes(code)) sel = (sel + 1) % L().length;
-  else if (['Enter', 'Space', 'KeyE', 'ArrowLeft', 'ArrowRight'].includes(code)) { menuAct(L()[sel].id); sound.pickup(); }
+  else if (['Enter', 'Space', 'KeyE', 'ArrowLeft', 'ArrowRight'].includes(code)) { menuAct(L()[sel].id); sound.clic(); }
   else if (['Escape', 'KeyH'].includes(code)) { if (page) { page = 0; sel = 0; } else { showHelp = false; started = true; } }
 }
 function menuClick(x, y) { const r = menuRows.find(r => y > r.y0 && y < r.y1 && x > r.x0 && x < r.x1); if (r) { sel = r.i; menuAct(L()[r.i].id); } }

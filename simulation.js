@@ -23,6 +23,7 @@ function hit(v, sp) {
 // joystick : le véhicule tourne vers la direction montrée et avance ; il freine pour faire demi-tour
 function stickDrive(v) {
   const d = Math.atan2(Math.sin(Math.atan2(stick.y, stick.x) - v.a), Math.cos(Math.atan2(stick.y, stick.x) - v.a)), f = v.vx * Math.cos(v.a) + v.vy * Math.sin(v.a);
+  if (f < 0.5 && Math.abs(d) > (f < -0.5 ? 1.4 : 2.3)) { const r = Math.atan2(Math.sin(d - Math.PI), Math.cos(d - Math.PI)); return { up: false, down: true, steer: clamp(-r * 2.5, -1, 1), hand: down('Space') }; } // tiré vers l'arrière, à l'arrêt : marche arrière
   return { up: Math.abs(d) < 1.6 || f < 3, down: Math.abs(d) > 1.6 && f > 6, steer: Math.abs(d) < 0.04 ? 0 : clamp(d * 2.5, -1, 1), hand: down('Space') };
 }
 function decale(v) { // virage serré : un petit pas de côté pour que le nez ou l'arrière passe
@@ -67,7 +68,10 @@ function aiStep(v, dt) {
     if (R && ++ai.i >= R.length - 1) { ai.i = 0; if (R[R.length - 1] !== R[0]) return placeAI(v, null, true); }
     const c = R ? R[ai.i + 1] : nextNode(carAdj, ai.a, ai.b);
     if (v.line && (ai.stop -= 1) <= 0 && M.stops.some(s => Math.hypot(s.x - v.x, s.y - v.y) < 14)) { ai.wait = 3; ai.stop = 6; }
-    if (c === null) return placeAI(v, player);
+    if (c === null) { // bout de rue : demi-tour si on peut, sinon on se gare là et une autre voiture part ailleurs
+      if ((carAdj.get(ai.b) || []).includes(ai.a)) { [ai.a, ai.b] = [ai.b, ai.a]; return; }
+      v.ai = null; v.vx = v.vy = 0; const w = newVehicle(v.type === 'bike' ? 'bike' : 'car', 0, 0, 0); if (placeAI(w, player)) vehicles.push(w); return;
+    }
     ai.a = ai.b; ai.b = c; return;
   }
   const da = angDiff(v.a, Math.atan2(ty - v.y, tx - v.x));
@@ -170,7 +174,7 @@ function pedStep(p, dt) {
     if (d < v.l / 2 + 0.6 && sp > 2.5) { // touché : il tombe, rien de grave
       p.down = 2.5; p.dx = v.vx * 0.6; p.dy = v.vy * 0.6; p.spin = rnd(-10, 10);
       say(p, pick(['Aïe !', 'Ouille !', 'Chauffard !', 'Hé ho !']));
-      if (v === player.inV) { money = Math.max(0, money - 20); banner('Piéton bousculé : amende de 20 CHF', 'Lo Police'); sound.crash(6); }
+      if (v === player.inV) { money = Math.max(0, money - 20); banner('Piéton bousculé : amende de 20 CHF', 'Police Riviera'); sound.crash(6); sound.aie(); }
       return;
     }
     if (p.dodge <= 0 && d < 14 && ahead({ x: v.x, y: v.y, a: Math.atan2(v.vy, v.vx) }, p.x, p.y, 3 + sp * 0.8, 2.4) && Math.random() < dt * 8) {
@@ -183,6 +187,15 @@ function pedStep(p, dt) {
     p.dodge -= dt;
     const nx = p.x + p.dx * dt, ny = p.y + p.dy * dt;
     if (walkable(nx, ny)) { p.x = nx; p.y = ny; p.a = Math.atan2(p.dy, p.dx); }
+    return;
+  }
+  if (p.flane) { // foule : on va vers un point de la zone, on s'arrête un moment, on repart
+    if (p.pause > 0) { p.pause -= dt; p.sp = 0; return; }
+    const dx = p.goal[0] - p.x, dy = p.goal[1] - p.y, d = Math.hypot(dx, dy);
+    if (d < 0.5) { p.pause = rnd(2, 9); p.goal = pointFoule(p.flane) || p.goal; p.a += rnd(-1, 1); return; }
+    p.sp = p.sp0; p.a = Math.atan2(dy, dx);
+    const nx = p.x + dx / d * p.sp * dt, ny = p.y + dy / d * p.sp * dt;
+    if (walkable(nx, ny)) { p.x = nx; p.y = ny; } else p.goal = pointFoule(p.flane) || p.goal;
     return;
   }
   if (p.from === null) { // conducteur éjecté : il retrouve un trottoir
@@ -229,7 +242,7 @@ function update(dt) {
   for (const o of vehicles) if (o.ai && !o.line && (o.x < -30 || o.y < -30 || o.x > GW + 30 || o.y > GH + 30)) placeAI(o, player);
   if ((crowdT -= dt) <= 0) { crowdT = 0.5; // trafic et passant·es trop loin : ils reviennent autour du joueur
     for (const o of vehicles) if (o.ai && !o.line && o !== player.inV && Math.hypot(o.x - player.x, o.y - player.y) > 260) placeAI(o, player);
-    for (const p of peds) if (!p.fixed && !p.hail && Math.hypot(p.x - player.x, p.y - player.y) > 280) placePed(p, player); }
+    for (const p of peds) if (!p.fixed && !p.hail && !p.flane && Math.hypot(p.x - player.x, p.y - player.y) > 280) placePed(p, player); }
   collideVehicles();
   garageCheck(v);
   if (player.inV) { player.x = player.inV.x; player.y = player.inV.y; }
@@ -240,11 +253,12 @@ function update(dt) {
   } else {
     const st = ctl && stick && stick.m > 0.2, mx = st ? stick.x : steer, my = st ? stick.y : ctl ? (down('KeyS', 'ArrowDown') ? 1 : 0) - (down('KeyW', 'ArrowUp') ? 1 : 0) : 0;
     if (mx || my) {
-      const sp = down('ShiftLeft', 'ShiftRight') ? 7 : 4, l = Math.hypot(mx, my);
+      const sp = (down('ShiftLeft', 'ShiftRight') ? 7 : 4) * (cell(player.x, player.y) & GUE ? 0.5 : 1), l = Math.hypot(mx, my); // dans la rivière : on avance à moitié
       player.a = Math.atan2(my, mx);
       const nx = player.x + mx / l * sp * dt, ny = player.y + my / l * sp * dt;
-      if (walkable(nx, player.y)) player.x = nx;
-      if (walkable(player.x, ny)) player.y = ny;
+      const pas = (x, y) => walkable(x, y) && (!player.sous || underTunnel(x, y) || presBouche(x, y)); // sous terre : sortie par les bouches seulement
+      if (pas(nx, player.y)) player.x = nx;
+      if (pas(player.x, ny)) player.y = ny;
       const st = player.step || 0; player.step = st + dt * sp;
       if (opts.pas && Math.floor(player.step / 1.4) !== Math.floor(st / 1.4)) sound.step(); // un pas tous les 1,4 m
     }
@@ -264,7 +278,7 @@ function update(dt) {
   }
   stepMission(dt);
   const sp = v ? Math.hypot(v.vx, v.vy) : 0;
-  sound.engine(!!v && !leger(v), sp, v && v.type === 'boat');
+  sound.engine(!!v && !leger(v), sp, v?.type);
   if ((streetT -= dt) <= 0) { streetName = currentStreet(); streetT = 0.4; }
   if (player.sayT > 0) player.sayT -= dt;
   for (const n of notifs) { n.T -= dt; n.age += dt; } while (notifs.length && notifs.at(-1).T <= 0) notifs.pop(); shake *= 1 - 5 * dt;
