@@ -13,22 +13,57 @@ const MAIN_MENU = [
   { id: 'son', t: () => 'Son', on: () => opts.son },
   { id: 'pas', t: () => 'Bruits de pas', on: () => opts.pas },
   { id: 'bulles', t: () => 'Les passants parlent de l\'actu de Vevey', on: () => opts.bulles },
-  { id: 'difficile', t: () => 'Mode difficile (pas de flèche, +60 % ; I = indice, tarif normal)', on: () => opts.difficile },
+  { id: 'enfant', t: () => 'Mode enfant (rien de violent, pas d\'alcool)', on: () => opts.enfant },
+  { id: 'difficile', t: () => 'Mode difficile (pas de flèche, +60 %, I = indice)', on: () => opts.difficile },
   { id: 'zoomVitesse', t: () => 'La caméra recule avec la vitesse', on: () => opts.zoomVitesse },
   { id: 'icones', t: () => 'Icônes au-dessus des boutiques', on: () => opts.icones },
   { id: 'relief', t: () => 'Ombrage du relief', on: () => opts.relief },
   { id: 'nuit', t: () => 'La nuit tombe de temps en temps', on: () => opts.nuit },
+  { id: 'hd', t: () => `Image nette toujours (là ${Math.round(qual * 100)} %)`, on: () => opts.hd },
+  { id: 'nord', t: () => 'Le nord reste en haut (sinon la vue tourne)', on: () => opts.nord },
+  { id: 'padDir', t: () => 'Manette : le stick montre où aller', on: () => opts.padDir },
   ...(TOUCH ? [] : [{ id: 'commandes', t: () => (showKeys ? 'Cacher les commandes' : 'Voir les commandes') }]),
   { id: 'retour', t: () => '← Retour' },
 ];
 const archive = j => { if (!j.go) return false; const r = revue()[slug(j.t().replace(/^\S+ · /, ''))]; return j.rem === 0 || r?.v === 'ok' && !r.txt?.trim(); }; // validée sans commentaire, ou remplacée par une V2
 let sel = 0, started = false, showKeys = false, menuRows = [], page = 0;
-const L = () => page === 1 ? JOURNAL.filter(j => !archive(j)) : page === 2 ? MAIN_MENU : ACCUEIL.filter(a => !a.si || a.si());
+const L = () => page === 3 ? pageModes() : page === 1 ? JOURNAL.filter(j => !archive(j)) : page === 2 ? MAIN_MENU : ACCUEIL.filter(a => !a.si || a.si());
 // journal des modifications : chaque ligne place le joueur là où on peut voir la nouveauté
 const tpFoot = (x, y) => { if (mission?.match) mission = mission.prev || null; if (player.inV) player.inV = null; const s = nearest(x, y, walkable, 40) || [x, y]; player.x = s[0]; player.y = s[1]; cam.x = s[0]; cam.y = s[1]; ex.on = false; };
 const tpExplore = (x, y, z) => { if (mission?.match) mission = mission.prev || null; ex.on = true; Object.assign(ex, { x, y, z }); };
 const JOURNAL = [
-  ['21/12', 'Manette PS4 : △ monter, ✕ frein, ○ klaxon, R2/L2 gaz et frein, ▢ courir, Options menu', 'entrees', () => banner('Branche la manette (USB ou Bluetooth), puis appuie sur un bouton.'), 'rend le jeu jouable avec une manette de PlayStation 4'],
+  ['23/12', 'Manette dessinée dans Réglages (Voir les commandes) : un trait de chaque bouton vers son action, touche du clavier entre parenthèses ; Nouveautés plus fluides', 'menu', () => { page = 2; sel = 0; showKeys = true; showHelp = true; }, 'un dessin de la manette avec des petits traits'],
+  ['23/12', 'Plus fluide V2 : image deux fois plus rapide à dessiner (mini-carte, nuit, souterrains, eau et sol limités à l\'écran) et trafic allégé', 'rendu', () => banner(`Qualité actuelle : ${Math.round(qual * 100)} %`), 'ça saccade pas mal en local'],
+  ['23/12', 'Souterrains V2 : sous terre, ta silhouette passe sous les véhicules d\'en haut, plus par-dessus', 'rendu', () => { const r = M.roads.find(r => r.ug && r.car); if (r) { const [ax, ay] = xy(r.p[0]), [bx, by] = xy(r.p.at(-1)); tpExplore((ax + bx) / 2, (ay + by) / 2, 8); } }, 'la voiture du dessous ne doit pas passer par-dessus les véhicules'],
+  ['23/12', 'Manette = clavier : les mêmes actions des deux côtés, ○ lance le feu, l\'aide à l\'écran montre les boutons de la manette branchée', 'entrees', () => { page = 2; sel = 0; showKeys = true; showHelp = true; }, 'les boutons doivent être équitables pour le clavier et la manette'],
+  ['23/12', 'La Fourchette plantée dans le lac, vue d\'en haut, avec son ombre', 'rendu', () => tpFoot(FOURCHETTE.x - 4, FOURCHETTE.y - 18), 'dessine la fourchette vue de haut sur le lac'],
+  ['23/12', 'Modes de jeu V2 : Balade ouverte d\'office ; monte dans le vélo cargo vert devant Vélocité (Ding Dông), le taxi de la borne de la gare (Taxi) ou la charrette devant le Bout du Monde ou le Rocking Chair (Soirée Léon) ; ou mot de passe dans « Modes de jeu »', 'menu', () => { const v = vehicles.find(v => v.deblo === 'taxi'); if (v) tpFoot(v.x + 3, v.y + 3); }, 'se déverrouiller en allant à un endroit ou dans certains véhicules, mot de passe dans mode de jeu'],
+  ['23/12', 'Mode enfant (Réglages) : on ne bouscule personne, pas d\'amende, les voitures se prêtent gentiment, pas d\'alcool ni de faits divers dans les bulles', 'menu', () => { page = 2; sel = 0; showHelp = true; }, 'un mode enfant qui évite tout ce qui est violent'],
+  ['23/12', 'Ding Dông : tous les commerces partenaires en gros pictos sur la carte', 'missions', () => menuAct('mode:dingdong'), 'les commerces partenaires ont un logo sur la carte, pictogrammes plus gros'],
+  ['23/12', 'Gros objets plus grands et bien visibles ; la gare, c\'est la Place de la Gare côté rue', 'missions', () => { monter('bike', 'cargo', player.x, player.y); mission = new Livraison({ from: places.find(p => p.n === 'Le Bachibouzouk') || places[0], to: garePt(), item: 'un piano droit', kind: 'gros', txt: ['Va chercher un piano droit au Bachibouzouk', 'Livre-le à la gare'] }); }, 'voir un peu plus les objets ; la place de la gare est côté rue'],
+  ['23/12', 'Courses de lieu en lieu : toujours vers un commerce ou un lieu connu, plus d\'adresse sans enseigne', 'missions', () => { mission = null; newMission(); }, 'une adresse qui ne correspond à aucun commerce'],
+  ['22/12', 'Image nette : la qualité ne baisse plus à tort sur Mac, et option « Image nette toujours » dans Réglages', 'rendu', () => { page = 2; sel = 0; showHelp = true; }, 'saccadé et pixelisé sur mon ordinateur'],
+  ['22/12', 'Pompiers V2 : camion garé sur la cour grise devant la caserne ; au volant, R (○ à la manette) lance l\'incendie', 'missions', () => { const c = vehicles.find(v => v.m === 'pompiers' && !v.ai); if (c) tpFoot(c.x + 3, c.y); }, 'la mission doit s’enclencher avec une touche'],
+  ['22/12', 'Profil en ligne affiché en haut à gauche quand on est connecté·e', 'menu', () => menuAct('enligne'), 'le profil doit être affiché en haut à gauche'],
+  ['22/12', 'Vélocité : deux vélos cargo en plus des six vélos', 'vehicules', () => tpFoot(VELO.tx, VELO.ty), 'ajoute des cargos'],
+  ['22/12', 'Radio mise de côté pour le moment', 'son', () => banner('📻 Plus de radio pour l’instant : on réfléchit aux endroits où l’entendre.'), 'mettons cette histoire de radio de côté'],
+  ['22/12', 'Souterrains : on passe sous les véhicules d\'en haut, et par-dessus quand on est dessus', 'simulation', () => { const r = M.roads.find(r => r.ug && r.car); if (r) { const [ax, ay] = xy(r.p[0]), [bx, by] = xy(r.p.at(-1)); tpExplore((ax + bx) / 2, (ay + by) / 2, 8); } }, 0],
+  ['22/12', 'Pompiers : un camion attend toujours devant la caserne ; la mission part en montant dedans, sans remplacer la course en cours', 'missions', () => tpFoot(CASERNE.tx, CASERNE.ty), 0],
+  ['22/12', 'Jouer en ligne : prénom + mot de passe, la partie (argent, livraisons, modes, planche) se retrouve sur n\'importe quel appareil', 'multi', () => menuAct('enligne'), 'il suffit d\'inventer un mot de passe pour pouvoir reprendre son profil plus tard'],
+  ['22/12', 'Plus fluide : calcul des voitures et piétons 4 fois plus léger, résolution adaptée aux grands écrans et à l\'iPad', 'simulation', () => banner(`Qualité actuelle : ${Math.round(qual * 100)} %`), 0],
+  ['22/12', 'Actualités de Vevey et de la Riviera mises à jour chaque matin (élection de Valérie Zonca)', 'pietons', () => { const p = peds.filter(p => !p.fixed && !p.hail).sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (p) say(p, newsLine(), 6); }, 'mettre à jour tous les matins les actualités'],
+  ['22/12', 'Pause (P) : la radio continue', 'menu', () => { paused = true; }, 0],
+  ['21/12', 'Ruelle de l\'Ancienne-Monneresse : les voitures ne s\'empilent plus au bout du cul-de-sac', 'simulation', () => tpExplore(820, 1972, 6), 'beaucoup de voitures qui bloquent à la ruelle de l’ancienne Monneresse'],
+  ['21/12', 'Réglages : le nord reste en haut, ou la vue tourne avec le véhicule ; le stick de la manette tourne le volant ou montre où aller', 'menu', () => { page = 2; sel = 0; showHelp = true; }, 'choisir si le nord est toujours au nord et si le joystick dirige le volant ou montre la direction'],
+  ['21/12', 'Sirènes : seulement quand le véhicule est en intervention, et le son monte vraiment en s\'approchant', 'missions', () => { const c = vehicles.filter(v => v.urgence).sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (c) tpFoot(c.x, c.y); }, 'on l’entend constamment et le bruit est un peu pénible'],
+  ['21/12', 'Mission incendie : monte dans le camion de pompiers ou passe devant la caserne, éteins le feu avec le camion', 'missions', () => { if (CASERNE) tpFoot(CASERNE.tx, CASERNE.ty); }, 0],
+  ['21/12', 'Skatepark du quai de la Veveyse (bowl, funbox, courbe, rail) : figures payées en planche', 'monde', () => { tpFoot(SKATE.x, SKATE.y); if (opts.skate) sortirSkate(); else banner('La planche se gagne au ping-pong. Ensuite : K dans le skatepark.'); }, 'un skatepark d’après photo satellite, avec un bonus de figure en skate'],
+  ['21/12', 'Cimetières : moins de tombes, en carrés avec des allées, quelques-unes de travers', 'monde', () => tpExplore(1048, 1676, 6), 'les tombes sont toutes dans le même sens, fais des allées et mets-en moins'],
+  ['21/12', 'Place du Marché : chantier plus grand, passant·es autour de la Grenette, en bas vers le lac et partout sur la place', 'monde', () => { if (MARCHE) { const [x, y] = MARCHE.at(0, 0); tpExplore(x, y, 4.5); } }, 'les travaux doivent prendre plus de place ; les passants autour de la Grenette, un peu en bas et partout'],
+  ['21/12', 'L\'Animambule : charrette jaune tirée par une personne, dans la cour derrière la rue du Conseil 6', 'soiree', () => tpFoot(858, 2097), 'l’animambule de l’animation jeunesse, une charrette jaune tirée par une personne'],
+  ['21/12', 'Manette façon GTA : R2 gaz, L2 frein et marche arrière, R1 frein à main, R3 klaxon, L3 courir, pavé tactile carte', 'entrees', () => { page = 2; sel = 0; showKeys = true; showHelp = true; }, 0],
+  ['21/12', 'Réglages : les touches de la manette PS à côté de celles du clavier (Voir les commandes)', 'menu', () => { page = 2; sel = 0; showKeys = true; showHelp = true; }, 'que les touches de manette PlayStation s’affichent aussi dans les réglages'],
+  ['21/12', 'Manette PS4 : △ monter, ✕ frein, ○ klaxon, R2/L2 gaz et frein, ▢ courir, Options menu', 'entrees', () => banner('Branche la manette (USB ou Bluetooth), puis appuie sur un bouton.'), 0],
   ['21/12', 'Taxis jaunes, police, poste, ambulance, pompiers (gyrophares) et motos', 'vehicules', () => { const c = vehicles.filter(v => v.urgence || v.type === 'moto').sort((a, b) => Math.hypot(a.x - player.x, a.y - player.y) - Math.hypot(b.x - player.x, b.y - player.y))[0]; if (c) tpExplore(c.x, c.y, 9); }, 'des véhicules de la poste, de police, des ambulances, des camions de pompiers, ainsi que des motos'],
   ['21/12', 'Trains : chacun part de son vrai quai (voie 1, 2, 4…)', 'rendu', () => { const [x, y] = GARE.split(',').map(Number); tpExplore(x + 10, y - 12, 6); }, 'le bon quai, ça serait super'],
   ['21/12', 'Veveyse : on la traverse à pied (ronds dans l’eau), pas en voiture', 'monde', () => tpFoot(257, 1905), 'la traverser à pied avec des effets d’eau, mais pas en voiture'],
@@ -39,7 +74,7 @@ const JOURNAL = [
   ['21/12', 'Passages sous les immeubles : on voit légèrement à travers, sans trou', 'rendu', () => { const p = passages.find(p => p.r.n === 'Ruelle de l\'Ancien Port') || passages[0]; tpFoot(...xy(p.r.p[0])); }, 'on dirait que le toit a un trou'],
   ['21/12', 'Souterrains : on ne ressort que par les bouches (fini les murs du pont de la gare)', 'simulation', () => tpFoot(738, 1672), 'on peut sortir du souterrain contre les murs'],
   ['21/12', 'Sous les arbres : la silhouette apparaît en fondu', 'rendu', () => banner('Passe sous un arbre : ta silhouette apparaît doucement.'), 'ça doit se faire progressivement'],
-  ['21/12', 'Vélocité : 6 vélos de couleurs différentes', 'vehicules', () => tpFoot(VELO.tx, VELO.ty), 'mets-en 6, de couleurs différentes'],
+  ['21/12', 'Vélocité : 6 vélos de couleurs différentes', 'vehicules', () => tpFoot(VELO.tx, VELO.ty), 0],
   ['21/12', 'Police Riviera et Taxi Charlot', 'missions', () => banner('Piéton bousculé : amende de 20 CHF (pour de faux)', 'Police Riviera'), 'Police Riviera ; Taxi Charlot'],
   ['21/12', 'Bulles d’action plus légères', 'vehicules', () => banner('Approche-toi d’un véhicule : la bulle est plus discrète.'), 'plus léger'],
   ['21/12', 'Joystick : marche arrière en tirant vers le bas à l’arrêt', 'simulation', () => banner('Au téléphone : arrête-toi et tire le joystick vers l’arrière.'), 'il n’y a pas de marche arrière'],
@@ -47,9 +82,20 @@ const JOURNAL = [
   ['21/12', 'Musées : une course par musée, sur son exposition du moment (Planque au Jenisch, vrai prix des aliments à l’Alimentarium…)', 'missions', () => { mission = null; special('musee'); }, 'des missions en rapport avec chaque musée et exposition'],
   ['21/12', 'Bruitages enregistrés : moteurs, moto, bateau, sirène qui approche, klaxon, sonnette, portières, crashs, cris des passant·es, rebonds de ping-pong', 'son', () => { sound.start(); sound.horn(); }, 'les bruitages enregistrés à la place des sons synthétisés'],
   ['21/12', 'Moteurs et sirène en continu : la boucle ne s\'entend plus', 'son', () => { sound.start(); }, 'le son des véhicules en continu'],
-  ['21/12', 'Foules : du monde devant la Fourchette et sur la Place du Marché', 'pietons', () => { const f = FOULES[0]; if (f) tpFoot(f.x, f.y); }, 'des endroits où il y a plus de monde'],
+  ['21/12', 'Foules : du monde devant la Fourchette et sur la Place du Marché', 'pietons', () => { const f = FOULES[0]; if (f) tpFoot(f.x, f.y); }, 0],
   ['21/12', 'Au bout d\'une rue, les voitures font demi-tour (ou se garent) au lieu de disparaître', 'vehicules', () => {}, 'les véhicules qui disparaissent au bout des rues'],
   ['21/12', 'Favoris : courses pour l\'atelier Midi XIII (Adrien Moretti, scénographe) et Félixette (bâche, rue du Jura)', 'missions', () => { const p = places.find(p => p.n === 'Félixette'); if (p) tpFoot(p.tx, p.ty); }, 'des missions pour l\'atelier de M. Moretti et Félixette'],
+  ['21/12', 'Tableau de bord : zones dessinées (foules, terrasses) et réglages de la ville (trafic, passant·es, amende, heure, chantiers)', 'monde', () => { const z = TERRASSES[0]; if (z) tpFoot(z.x, z.y); }, 'construire un dashboard des modifs, choisir des réglages de la ville'],
+  ['21/12', 'Radio en direct (Rouge FM par défaut) dans les zones radio : Place du Marché pour commencer', 'missions', () => tpFoot(706, 2072), 0],
+  ['21/12', 'Cygnes et canards le long du quai : ils s\'écartent quand on approche', 'pietons', () => { const o = OISEAUX.find(o => o.cygne) || OISEAUX[0]; if (o) { const c = nearest(o.x, o.y, (x, y) => walkable(x, y) && !(cell(x, y) & WATER), 60); if (c) tpFoot(c[0], c[1]); } }, 0],
+  ['21/12', 'Expressions vaudoises dans les bulles des passant·es (« Y a pas le feu au lac… »)', 'pietons', () => {}, 0],
+  ['21/12', 'Modes de jeu (Ding Dông, Taxi, Soirée Léon, Balade) et codes secrets dans le menu', 'menu', () => { page = 3; sel = 0; showHelp = true; }, 0],
+  ['21/12', 'Ding Dông Riviera : les vrais commerces partenaires, en vélo cargo depuis la Grenette', 'missions', () => { const d = debloques(); if (!d.includes('dingdong')) localStorage.setItem('rr-modes', JSON.stringify([...d, 'dingdong'])); lancerMode('dingdong'); }, 'le mode ding-dong qui parodierait dring-dring avec ces vrais commerçants'],
+  ['21/12', 'Taxi : au volant d\'un taxi, que des client·es ; mode Taxi depuis la station de la gare', 'missions', () => { const d = debloques(); if (!d.includes('taxi')) localStorage.setItem('rr-modes', JSON.stringify([...d, 'taxi'])); lancerMode('taxi'); }, 'un mode taxi en prenant un taxi à la station, à la gare'],
+  ['21/12', 'Gros objets (sapin, contrebasse, piano, armoire…) : vélo cargo, remorque (garage vélo) ou camionnette', 'missions', () => { monter('bike', 'cargo', player.x, player.y); mission = new Livraison({ from: places.find(p => p.n === 'Le Bachibouzouk') || places[0], to: garePt(), item: 'la contrebasse du groupe de ce soir', kind: 'gros', txt: ['Prends la contrebasse', 'Livre la contrebasse à la gare'] }); }, 0],
+  ['21/12', 'Favoris : 1800 trucs (vrais objets du catalogue), Logon Games, Lido, Bachibouzouk', 'missions', () => { const p = places.find(p => p.n === '1800 trucs'); if (p) tpFoot(p.tx, p.ty); mission = null; special('favori'); }, 0],
+  ['21/12', 'Qualité automatique : moins de pixels si l\'ordinateur peine (jeu fluide sur les petits PC)', 'rendu', () => banner(`Qualité actuelle : ${Math.round(qual * 100)} %`), 0],
+  ['21/12', 'Multijoueur : « 👥 Jouer en ligne » dans le menu, on se croise en ville avec son prénom', 'menu', () => menuAct('enligne'), 'un jeu multijoueur où tout le monde peut se connecter et se croiser'],
   ['20/12', 'Chargement : barre de progression, démarrage plus rapide', 'index', () => location.reload(), 'mettre une barre de progression aussi pour le chargement'],
   ['20/12', 'iPad : plus de saccades en roulant (le sol se prépare à l’avance)', 'rendu', () => banner('Roule un moment : plus d’à-coups.'), 'il saccade un peu de temps en temps'],
   ['19/12', 'Soirée Léon : écran épuré pour projeter, P ouvre les réglages (commentaires, vue, circulation, pilote automatique)', 'soiree', () => menuAct('leon'), 'un mode épuré pour montrer la soirée à l’écran'],
@@ -150,13 +196,13 @@ const JOURNAL = [
 ].map(([d, t, p, go, rem], i) => ({ id: 'j' + i, t: () => `${d} · ${t}`, p, go, rem })); // p : partie du jeu = fichier jeu/<p>.js ; rem : ta remarque, reprise ici (V2), ou 0 = remplacée par une V2 (archivée)
 JOURNAL.push({ id: 'retour', t: () => '← Retour au menu' });
 // lien direct depuis la page de relecture : …/#nouveaute=<slug du titre>
-const slug = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
+const slugs = new Map(), slug = t => slugs.get(t) ?? (slugs.set(t, slug0(t)), slugs.get(t)), slug0 = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
 { const h = decodeURIComponent(location.hash).match(/nouveaute=([\w-]+)/); const j = h && JOURNAL.find(j => j.go && slug(j.t().replace(/^\S+ · /, '')) === h[1]);
   if (j) setTimeout(() => menuAct(j.id), 300); }
 const AVIS_URL = 'https://claude.ai/artifact/M85WYWTJsR3xt4Xyn59c3x#avis';
 // panneau latéral des nouveautés : reste ouvert une fois une nouveauté choisie, on passe à la suivante d'un clic
 // retours de relecture tapés dans le panneau (version locale seulement) : localStorage rr-revue {slug: {v: ok|no, txt}}
-const revue = r => { try { if (r) localStorage.setItem('rr-revue', JSON.stringify(r)); return JSON.parse(localStorage.getItem('rr-revue') || '{}'); } catch { return r || {}; } };
+const revue = r => { try { if (r) { localStorage.setItem('rr-revue', JSON.stringify(r)); clearTimeout(revue.t); revue.t = setTimeout(revueEnvoi, 1500); } /* copie au relais (multi.js) : Claude la lit sans copier-coller */ return revue.c = r || revue.c || JSON.parse(localStorage.getItem('rr-revue') || '{}'); } catch { return r || {}; } };
 function sidePanel(cur, fold) {
   let d = document.getElementById('nouv');
   if (!d) { d = document.createElement('div'); d.id = 'nouv'; document.body.appendChild(d); if (TOUCH) d.dataset.f = 1; // téléphone : replié en barre « ‹ nouveauté › » en bas, entre joystick et boutons
@@ -205,6 +251,7 @@ function menuAct(id) {
   if (id === 'skate') { showHelp = false; started = true; ex.on = false; return sortirSkate(); }
   if (id === 'commandes') { showKeys = !showKeys; return; }
   opts[id] = !opts[id]; saveOpts();
+  if (id === 'hd') { qual = 1; resize(); }
   if (id === 'son' && sound.muted === opts.son) sound.toggle();
   if (id === 'difficile') { hard = opts.difficile; hintBtn(); if (!showHelp) banner(hard ? 'Mode difficile : trouve les adresses toi-même' : 'Mode normal : la flèche te guide'); }
 }
@@ -216,9 +263,39 @@ function menuKey(code) {
 }
 function menuClick(x, y) { const r = menuRows.find(r => y > r.y0 && y < r.y1 && x > r.x0 && x < r.x1); if (r) { sel = r.i; menuAct(L()[r.i].id); } }
 const INTRO = ['Bienvenue à Vevey ! Tu es coursier·ère chez Vélocité.', 'Livre plats, fleurs, œuvres d\'art et sachets mystérieux', 'dans la vraie ville. Emprunte une voiture, un vélo, un bateau…', 'ou promène-toi librement et découvre les commerces.'];
+function manetteDessin(cx, y0) { // même correspondance que manette() dans entrees.js ; un bouton appuyé s'allume
+  const cy = y0 + 200, on = n => padVus.split(' ').includes(String(n)), g = '#262a33', c = ctx;
+  c.save(); c.textBaseline = 'middle';
+  c.fillStyle = '#4d5462'; c.beginPath(); c.roundRect(cx - 120, cy - 62, 240, 84, 26); c.fill(); for (const k of [-1, 1]) { c.beginPath(); c.ellipse(cx + 88 * k, cy + 32, 36, 52, -0.35 * k, 0, 7); c.fill(); } // corps et poignées
+  const bt = (n, f) => { c.fillStyle = on(n) ? '#ffd23a' : g; f(); };
+  bt(6, () => c.fillRect(cx - 105, cy - 84, 40, 12)); bt(4, () => c.fillRect(cx - 107, cy - 70, 44, 7)); bt(7, () => c.fillRect(cx + 65, cy - 84, 40, 12)); bt(5, () => c.fillRect(cx + 63, cy - 70, 44, 7)); // L2 L1 R2 R1
+  bt(17, () => { c.beginPath(); c.roundRect(cx - 44, cy - 58, 88, 42, 6); c.fill(); }); // pavé tactile
+  bt(8, () => { c.beginPath(); c.roundRect(cx - 62, cy - 58, 9, 16, 4); c.fill(); }); bt(9, () => { c.beginPath(); c.roundRect(cx + 53, cy - 58, 9, 16, 4); c.fill(); }); // Share, Options
+  for (const [n, dx, dy] of [[12, 0, -1], [13, 0, 1], [14, -1, 0], [15, 1, 0]]) bt(n, () => c.fillRect(cx - 85 + dx * 13 - 6, cy - 22 + dy * 13 - 6, 12, 12)); // croix
+  c.fillStyle = g; c.fillRect(cx - 91, cy - 28, 12, 12);
+  for (const [n, dx, dy, s, col] of [[3, 0, -20, '△', '#5ad1b0'], [1, 20, 0, '○', '#e8684a'], [0, 0, 20, '✕', '#7fa8ff'], [2, -20, 0, '▢', '#e889c8']]) { const x = cx + 85 + dx, y = cy - 22 + dy; c.fillStyle = on(n) ? '#ffd23a' : '#1c1f26'; c.beginPath(); c.arc(x, y, 10, 0, 7); c.fill(); c.fillStyle = col; c.font = 'bold 12px system-ui'; c.textAlign = 'center'; c.fillText(s, x, y + 1); }
+  for (const [n, x] of [[10, cx - 42], [11, cx + 42]]) { c.fillStyle = '#1c1f26'; c.beginPath(); c.arc(x, cy + 14, 17, 0, 7); c.fill(); c.fillStyle = on(n) ? '#ffd23a' : '#4a505d'; c.beginPath(); c.arc(x, cy + 14, 11, 0, 7); c.fill(); } // sticks
+  bt(16, () => { c.beginPath(); c.arc(cx, cy + 8, 6, 0, 7); c.fill(); }); // PS
+  const lab = [ // [x, y du bouton, côté (-1 gauche, 1 droite, 0 dessus/dessous), y de l'étiquette, bouton, action]
+    [cx - 85, cy - 80, -1, y0 + 18, 'L2', 'frein, arrière (S)'], [cx - 85, cy - 67, -1, y0 + 42, 'L1', 'indice (I)'], [cx - 58, cy - 50, -1, y0 + 66, 'Share', 'explorer (C)'],
+    [cx - 98, cy - 22, -1, y0 + 178, 'Croix', 'menus, tourner'], [cx - 42, cy + 14, -1, y0 + 300, 'Stick G', 'bouger (flèches)'], [cx - 42, cy + 24, -1, y0 + 324, 'L3', 'courir (Maj)'],
+    [cx + 85, cy - 80, 1, y0 + 18, 'R2', 'gaz (W)'], [cx + 85, cy - 67, 1, y0 + 42, 'R1', 'frein à main (Espace)'], [cx + 58, cy - 50, 1, y0 + 66, 'Options', 'menu (H)'],
+    [cx + 85, cy - 42, 1, y0 + 120, '△', 'monter, descendre (E)'], [cx + 105, cy - 22, 1, y0 + 148, '○', 'au feu, camion (R)'], [cx + 85, cy - 2, 1, y0 + 176, '✕', 'frein, valider'],
+    [cx + 65, cy - 22, 1, y0 + 204, '▢', 'planche (K)'], [cx + 42, cy + 24, 1, y0 + 324, 'R3', 'klaxon (Q)'],
+    [cx, cy - 58, 0, y0 + 92, 'Pavé', 'grande carte (M)'], [cx, cy + 14, 0, y0 + 352, 'PS', 'pause (P)']];
+  for (const [bx, by, cote, ly, b, t] of lab) {
+    const ex = cote < 0 ? 128 : cote > 0 ? 392 : cx; c.strokeStyle = 'rgba(255,210,58,0.55)'; c.lineWidth = 1; c.beginPath(); c.moveTo(bx, by); c.lineTo(cote ? bx + (ex - bx) * 0.25 : bx, ly); c.lineTo(ex, ly); c.stroke();
+    c.fillStyle = '#ffd23a'; c.beginPath(); c.arc(bx, by, 2, 0, 7); c.fill();
+    c.font = 'bold 12px system-ui'; const wb = c.measureText(b).width; c.font = '12px system-ui'; const wt = c.measureText(t).width;
+    const x0 = cote < 0 ? 12 : cote > 0 ? 396 + (112 - wb - wt - 5) : cx - (wb + wt + 5) / 2; c.textAlign = 'left';
+    if (!cote) { c.fillStyle = '#20232a'; c.fillRect(x0 - 4, ly - 9, wb + wt + 13, 18); }
+    c.font = 'bold 12px system-ui'; c.fillStyle = '#ffd23a'; c.fillText(b, x0, ly); c.font = '12px system-ui'; c.fillStyle = '#ddd'; c.fillText(t, x0 + wb + 5, ly); }
+  c.textAlign = 'left'; c.font = '11px system-ui'; c.fillStyle = '#888'; c.fillText('Clavier seul : N son · X difficile' + (padVus ? ` · appuyés : ${padVus}` : ''), 12, y0 + 372);
+  c.restore();
+}
 function help() {
   const W = innerWidth, H = innerHeight, bw = 520, rh = 34, top = page ? 100 : 100 + INTRO.length * 19 + 10;
-  const bh = top + L().length * rh + (showKeys && page === 2 ? 230 : 0) + 20, sc = Math.min(1, (W - 16) / bw, (H - 16) / bh);
+  const bh = top + L().length * rh + (showKeys && page === 2 ? 405 : 0) + 20, sc = Math.min(1, (W - 16) / bw, (H - 16) / bh);
   const X = (W - bw * sc) / 2, Y = Math.max(8, (H - bh * sc) / 2);
   ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
   ctx.save(); ctx.translate(X, Y); ctx.scale(sc, sc);
@@ -226,7 +303,7 @@ function help() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = '#ffd23a'; ctx.font = 'italic 900 34px system-ui'; ctx.fillText('RIVIERA RODÉO', bw / 2, 38);
   ctx.fillStyle = '#bbb'; ctx.font = '13px system-ui';
-  if (page) ctx.fillText(page === 1 ? 'Nouveautés : choisis-en une, le jeu t\'y emmène.' : 'Réglages', bw / 2, 70);
+  if (page) ctx.fillText(page === 1 ? 'Nouveautés : choisis-en une, le jeu t\'y emmène.' : page === 3 ? 'Modes de jeu' : 'Réglages', bw / 2, 70);
   else { ctx.fillStyle = '#ddd'; ctx.font = '14px system-ui'; INTRO.forEach((t, i) => ctx.fillText(t, bw / 2, 72 + i * 19)); }
   menuRows = [];
   L().forEach((m, i) => {
@@ -240,11 +317,7 @@ function help() {
     }
     menuRows.push({ i, x0: X + 16 * sc, x1: X + (bw - 16) * sc, y0: Y + y * sc, y1: Y + (y + rh - 4) * sc });
   });
-  if (showKeys && page === 2) {
-    const keysL = [['Flèches / WASD', 'marcher, conduire'], ['E', 'monter ou descendre'], ['Espace', 'frein à main'], ['Maj', 'courir'],
-      ['Q', 'klaxon'], ['M', 'grande carte'], ['C', 'exploration'], ['P', 'pause'], ['H / Échap', 'ce menu']];
-    keysL.forEach(([k, t], i) => { const y = top + 10 + L().length * rh + i * 24; ctx.textAlign = 'left'; ctx.font = 'bold 14px system-ui'; ctx.fillStyle = '#fff'; ctx.fillText(k, 40, y); ctx.font = '14px system-ui'; ctx.fillStyle = '#ccc'; ctx.fillText(t, 190, y); });
-  }
+  if (showKeys && page === 2) manetteDessin(260, top + 10 + L().length * rh); // la manette, des traits vers ce que fait chaque bouton (touche du clavier entre parenthèses)
   ctx.textAlign = 'center'; ctx.fillStyle = '#888'; ctx.font = '12px system-ui';
   ctx.fillText(TOUCH ? 'Touche une ligne pour choisir' : '↑ ↓ pour choisir · Entrée pour valider · Échap pour reprendre', bw / 2, bh - 14);
   ctx.restore(); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
@@ -260,13 +333,14 @@ console.assert(vehicles.filter(o => o.type === 'boat').length >= 3, 'pas assez d
 console.assert(peds.length > 50 && sources.length > 20, 'monde trop vide');
 console.log('monde ok', { lac: water.toFixed(2), trafic: vehicles.filter(o => o.ai).length, garees: vehicles.filter(o => !o.ai && o.type !== 'boat').length,
   bateaux: vehicles.filter(o => o.type === 'boat').length, pietons: peds.length, commerces: sources.length });
-window.__jeu = { places, LIVE, newsLine, tables, special, get NESTLE() { return NESTLE; }, garePt, VELO, JOURNAL, menuAct, get ex() { return ex; }, teleport, get departs() { return departs; }, ROUTES, trainsVisibles, set dayT(v) { dayT = v; }, newPong, newTaxi, tables, get notifs() { return notifs; }, set mission(m) { mission = m; }, pongHit, busLines, snap, shortest, lineRoute,  player, vehicles, peds, keys, get mission() { return mission; }, toggleVehicle, update };
+window.__jeu = { get qual() { return qual; }, get dpr() { return dpr; }, places, LIVE, newsLine, tables, special, get NESTLE() { return NESTLE; }, garePt, VELO, JOURNAL, menuAct, get ex() { return ex; }, teleport, get departs() { return departs; }, ROUTES, trainsVisibles, set dayT(v) { dayT = v; }, newPong, newTaxi, tables, get notifs() { return notifs; }, set mission(m) { mission = m; }, pongHit, busLines, snap, shortest, lineRoute,  player, vehicles, peds, keys, get mission() { return mission; }, toggleVehicle, update };
 
 let last = performance.now();
 function frame(now) {
+  const t0 = performance.now(); // Safari : now (horodatage rAF) peut précéder l'appel de plusieurs ms, ce qui faisait baisser la qualité à tort
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   requestAnimationFrame(frame); // demandée d'abord : une erreur ne fige plus le jeu
-  try { if (!paused && !showHelp) update(dt); else garageBtn.style.display = 'none'; // pas de bulle d'action sur le menu ou la pause
-  } finally { render(); }
+  try { if (!paused && !showHelp) update(dt); else { garageBtn.style.display = 'none'; if (showHelp) radio.stop(); } // en pause (P), la radio continue // pas de bulle d'action sur le menu ou la pause
+  } finally { render(); if (started && !showHelp && !paused) qualite(performance.now() - t0); } // résolution automatique (rendu.js)
 }
 requestAnimationFrame(frame);

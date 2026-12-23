@@ -25,6 +25,21 @@ const CARGO = [
   [/bicycle/, [['une roue de vélo']]],
   [/chocolate|confectionery/, [['des pralinés', 'presse'], ['une fontaine à chocolat pleine', 'renverse']]],
   [/wine|alcohol/, [['des caisses de chasselas', 'casse'], ['une bonbonne de vin chaud', 'renverse']]],
+  // ajoutés le 21/12 pour les partenaires Ding Dông ; 'gros' = vélo cargo, remorque, camionnette ou camion obligatoire
+  [/florist|garden_centre|doityourself/, [['un sapin de Noël de trois mètres', 'gros'], ['une haie de buis en pots', 'gros']]],
+  [/theatre|music_venue/, [['une contrebasse dans sa housse', 'gros']]],
+  [/musical_instrument|music_school/, [['un piano droit', 'gros'], ['une contrebasse dans sa housse', 'gros'], ['un tuba qui fait des bruits', 'vivant', ['Pouêt !', 'Prrrout…', 'Pouêêêt ?']]]],
+  [/interior_decoration|furniture|antiques|second_hand/, [['une armoire vaudoise', 'gros'], ['un lustre en cristal', 'casse'], ['une tête de cerf en peluche']]],
+  [/optician|hearing_aids/, [['des lunettes sur mesure', 'presse'], ['un appareil auditif réglé pile pour ce soir', 'presse'], ['des lunettes de soleil de glacier']]],
+  [/outdoor|sports/, [['une tente quatre places'], ['des skis de randonnée', 'gros'], ['une corde d\'escalade de 80 mètres']]],
+  [/deli|cheese|greengrocer|tea|coffee/, [['un panier de produits du coin'], ['une meule de gruyère', 'gros'], ['du thé en vrac qui sent très fort'], ['un pot de miel qui coule', 'renverse']]],
+  [/gift|toys/, [['un jeu de société géant'], ['un cheval à bascule', 'gros'], ['une boîte de 5000 pièces de puzzle', 'renverse']]],
+  [/pet/, [['un sac de croquettes de 15 kilos'], ['un hamster en vacances', 'vivant', ['Couic !', 'Couic couic ?', '…']]]],
+  [/computer|electronics|video_games/, [['un ordinateur réparé', 'casse'], ['une console rétro dans son carton d\'origine', 'casse']]],
+  [/rental/, (typeof BOB !== 'undefined' ? BOB : ['Perceuse visseuse']).map(o => [`le prêt « ${o} »`])], // 1800 trucs : vrais objets du catalogue
+  [/tailor|dressmaker|sewing|fabric|bookbinder|craft/, [['un costume retouché', 'presse'], ['un livre ancien relié à la main', 'casse'], ['une robe brodée pour un mariage', 'presse']]],
+  [/hardware|paint/, [['un bidon de peinture', 'renverse'], ['une échelle de quatre mètres', 'gros'], ['une boîte de 1000 vis']]],
+  [/marketplace|social_facility/, [['des cageots de légumes', 'gros'], ['un carton de courses pour une famille'], ['un panier garni']]],
 ];
 // restos : le plat dépend de la cuisine (tag OSM cuisine, sinon le nom) ; la fondue seulement chez les Suisses
 const CUISINE = [
@@ -43,7 +58,7 @@ const CUISINE = [
   [/sandwich|salad|bagel|deli|poke/, [['des sandwichs pour tout un bureau'], ['un saladier géant', 'renverse']]],
   [/coffee|café/, [['un thermos de café bouillant', 'renverse'], ['des croissants pour une réunion']]],
 ];
-const cargoFor = p => (/^(restaurant|fast_food)$/.test(p.k) && CUISINE.find(c => c[0].test((p.c || '') + ' ' + p.n.toLowerCase()))) || CARGO.find(c => c[0].test(p.k));
+const cargoFor = p => (/^(restaurant|fast_food)$/.test(p.k) && CUISINE.find(c => c[0].test((p.c || '') + ' ' + p.n.toLowerCase()))) || (m => m.length ? [m[0][0], m.flatMap(c => c[1])] : undefined)(CARGO.filter(c => c[0].test(p.k))); // toutes les lignes qui vont (fleuriste : bouquets + sapin)
 // point de collecte devant l'entrée : sur la rue de l'adresse, au droit du numéro (EGID), pas dans la cour intérieure
 const ADDR = new Map(); for (const [x, y, a] of M.addr || []) { const k = a.replace(/\.\d+$/, ''); if (!ADDR.has(k)) ADDR.set(k, [x, y]); }
 const STREETS = new Map(); for (const r of M.roads) if (r.n) (STREETS.get(r.n) || STREETS.set(r.n, []).get(r.n)).push(r);
@@ -115,7 +130,7 @@ class Mission {
   prise() { // 0 -> 1 : colis (ou client) à bord, le chrono démarre
     const dist = Math.hypot(this.to.tx - this.from.tx, this.to.ty - this.from.ty);
     this.stage = 1; this.time = Math.round((25 + dist / 6) * (hard ? 1.6 : 1) * (this.kind === 'presse' ? 0.7 : 1)); this.dist = dist;
-    banner(`${this.txt[1]}${hard && this.to.a ? ', ' + this.to.a : ''}${{ casse: ' (fragile !)', renverse: ' (ne renverse pas !)', presse: ' (vite !)' }[this.kind] || ''}`, this.app);
+    banner(`${this.txt[1]}${hard && this.to.a ? ', ' + this.to.a : ''}${{ casse: ' (fragile !)', renverse: ' (ne renverse pas !)', presse: ' (vite !)', gros: ' (encombrant !)' }[this.kind] || ''}`, this.app);
     sound.pickup();
   }
   gain() { return Math.round((40 + this.dist / 8 + this.time) * (this.kind === 'renverse' ? this.lvl / 100 : 1) * (this.kind ? 1.3 : 1)); }
@@ -131,7 +146,10 @@ class Mission {
   arrivee() {}
   echec(texte) { banner(texte, this.app); sound.fail(); mission = null; missionWait = 3.5; }
 }
-class Livraison extends Mission { // colis chez un commerce ; contraintes selon kind : casse (simulation.js), presse (chrono), vivant (cris), renverse
+const porteur = v => !!v && (v.type === 'van' || v.type === 'truck' || v.type === 'bike' && (v.m === 'cargo' || v.motif === 'remorque'));
+class Livraison extends Mission { // colis chez un commerce ; contraintes selon kind : casse (simulation.js), presse (chrono), vivant (cris), renverse, gros (porteur obligatoire)
+  pret() { if (this.kind !== 'gros' || porteur(player.inV)) return true;
+    if (!this.warned || this.warned !== this.stage + 1) { this.warned = this.stage + 1; banner(`${this.item[0].toUpperCase() + this.item.slice(1)}, c'est trop gros : il faut un vélo cargo, une remorque (garage vélo) ou une camionnette.`, this.app); } return false; }
   get app() { return /restaurant|fast_food|cafe|^(bar|pub)$|bakery|pastry|ice_cream|chocolate|confectionery/.test(this.from.k || '') ? 'Hubert Mange' : 'Ding Dông'; } // nourriture ou autre
   contrainte(dt) { return this.kind === 'renverse' && this.renverse(dt); }
   renverse(dt) { // ça déborde dans les virages et les coups de frein
@@ -154,6 +172,35 @@ class Taxi extends Mission { // un client à prendre au bord de la route, voitur
   prise() { peds.splice(peds.indexOf(this.taxi), 1); super.prise(); }
   arrivee() { const p = newPed(this.to.tx, this.to.ty); p.shirt = this.taxi.shirt; if (placePed(p)) { p.x = this.to.tx; p.y = this.to.ty; } peds.push(p); say(p, 'Merci !', 2); }
   echec(texte) { if (this.stage) { const p = newPed(player.x, player.y); peds.push(p); say(p, 'Je descends ici !', 2); } super.echec(texte); }
+}
+class Incendie extends Mission { // au feu ! depuis la caserne (SDIS Riviera) ou un camion de pompiers volé : s'arrêter devant avec le camion et arroser 4 s
+  get app() { return 'SDIS Riviera'; }
+  get libelleFin() { return 'Feu éteint'; }
+  texteTemps() { return `Trop tard : « ${this.to.n} » a brûlé. Les voisins s'en souviendront.`; }
+  pret() { const v = player.inV;
+    if (v?.m !== 'pompiers') { if (!this.warned) { this.warned = 1; banner('Il faut le camion de pompiers pour éteindre ! Va le chercher (caserne, rue du Musée).', this.app); } return false; }
+    return Math.hypot(v.vx, v.vy) < 3; }
+  step(dt) {
+    if ((this.time -= dt) <= 0) return this.echec(this.texteTemps());
+    this.arrose = ecart(this.to) < 18 && this.pret();
+    if (this.arrose && (this.eau += dt) > 4) this.livree();
+  }
+  gain() { return Math.round(60 + this.dist / 6 + this.time); }
+}
+let caserneT = 0; const CASERNE = places.find(p => p.k === 'fire_station');
+function camionCaserne() { // toujours un camion de pompiers garé devant la caserne (remis hors de vue s'il a été pris)
+  if (!CASERNE || Math.hypot(CASERNE.tx - player.x, CASERNE.ty - player.y) < 60 && vehicles.some(v => v.m === 'pompiers')) return;
+  if (vehicles.some(v => v.m === 'pompiers' && !v.ai && v !== player.inV && Math.hypot(v.x - CASERNE.tx, v.y - CASERNE.ty) < 30)) return;
+  const v = Object.assign(newVehicle('truck', 0, 0, 0, '#c8201e'), { m: 'pompiers' });
+  const s = nearest(CASERNE.tx, CASERNE.ty, (X, Y) => !onRoad(X, Y) && !vehicles.some(o => Math.hypot(o.x - X, o.y - Y) < 7) && fits(v, X, Y, 0), 30);
+  if (s) { [v.x, v.y] = s; vehicles.push(v); }
+}
+function auFeu() { if (player.inV?.m !== 'pompiers' || mission instanceof Incendie) return; mission = null; newIncendie(); } // R ou ○ de la manette, au volant du camion
+function newIncendie() {
+  const c = places.filter(p => { const d = Math.hypot(p.tx - player.x, p.ty - player.y); return d > 200 && d < 700 && !p.home; }); if (!c.length) return;
+  const to = pick(c), dist = Math.hypot(to.tx - player.x, to.ty - player.y);
+  mission = new Incendie({ from: to, to, stage: 1, eau: 0, dist, item: 'feu', kind: '', time: Math.round((30 + dist / 6) * (hard ? 1.6 : 1)), txt: ['', `Incendie chez « ${to.n} » : fonce avec le camion !`] });
+  banner(`🔥 Au feu ! Ça brûle chez « ${to.n} », ${to.a}.`, 'SDIS Riviera'); sound.fail();
 }
 class Pause extends Mission { // pause au bureau Vélocité : +15 CHF en arrivant
   step(dt) { if (Math.hypot(this.from.tx - player.x, this.from.ty - player.y) < 7) { money += 15; banner('☕ Pause au bureau : un café, les potins des collègues et +15 CHF de prime. On repart !', 'Vélocité'); sound.win(); mission = null; missionWait = 6; } }
@@ -275,7 +322,7 @@ function newPong(defi) {
     const from = pick(sources.filter(p => { const d = Math.hypot(p.tx - tb.x, p.ty - tb.y); return d > 150 && d < 650; })) || pick(sources);
     const it = pick(['une raquette oubliée', 'une boîte de balles neuves', 'un filet de rechange', 'des raquettes pour un tournoi']);
     mission = new Livraison({ from, to: tb, item: it, criT: 4, txt: [`Va chercher ${it} chez « ${from.n} »`, `Livre ${it} à ${tb.n}`] });
-    banner(`Nouvelle course : ${mission.txt[0][0].toLowerCase() + mission.txt[0].slice(1)}, pour ${tb.n}.`);
+    banner(`Nouvelle course : ${minus(mission.txt[0])}, pour ${tb.n}.`);
   }
   return true;
 }
@@ -315,17 +362,18 @@ function pongEnd(mot, notif) { // fin du match : on s'écarte de la table et on 
   tb.cool = performance.now() + 20000; player.x -= Math.cos(tb.rot) * 2.5; player.y -= Math.sin(tb.rot) * 2.5;
   mission = prev; missionWait = 3;
 }
-// livraisons à domicile : une vraie adresse (registre des bâtiments) pas trop loin
+// destination d'une livraison : un vrai lieu (commerce, café, atelier…) pas trop loin, jamais une simple adresse (introuvable sans enseigne)
 function addrTarget(from, dmin = 150, dmax = 650) {
-  for (let k = 0; k < 200; k++) { const [x, y, a] = pick(M.addr || []) || []; if (a === undefined) break; const d = Math.hypot(x - from.tx, y - from.ty);
-    if (d < dmin || d > dmax) continue; const s = reperes({ x, y, a }); if (s) return { n: a, a, ...s, x, y, icon: 'home', col: '#6b7280', home: true }; }
-  return null;
+  const c = places.filter(p => { const d = Math.hypot(p.tx - from.tx, p.ty - from.ty); return d > dmin && d < dmax && p.n !== from.n; });
+  return c.length ? pick(c) : null;
 }
 const geoXY = (lat, lon) => { const [W, N, KX, KY] = M.geo; return [(lon - W) * KX, (N - lat) * KY]; };
 const spotAt = (x, y, n, a, icon, col) => { const s = nearest(x, y, walkable, 60); return s && { x, y, tx: s[0], ty: s[1], n, a, icon, col }; };
 const NESTLE = [spotAt(...(((M.addr || []).find(a => a[2] === 'Avenue Nestlé 55')) || geoXY(46.4636, 6.8366)), 'Nestlé (siège)', 'Avenue Nestlé 55', 'industry', '#5b6f82'),
   spotAt(...geoXY(46.45648, 6.85541), 'Nestlé (Entre-Deux-Villes)', 'La Tour-de-Peilz', 'industry', '#5b6f82')].filter(Boolean);
-const garePt = () => { const [x, y] = GARE.split(',').map(Number); return spotAt(x, y + 10, 'la gare', 'Place de la Gare', 'rail', '#d8232a'); };
+let garePl; const GAREPL = () => garePl ??= (() => { const [gx, gy] = GARE.split(',').map(Number); let b = [gx, gy + 10], bd = 1e9; // la place côté rue (sud), pas côté rails
+  for (const r of M.roads) if (r.n === 'Place de la Gare') for (const i of r.p) { const q = xy(i), d = Math.hypot(q[0] - gx, q[1] - gy); if (d < bd) { bd = d; b = q; } } return b; })();
+const garePt = () => spotAt(...GAREPL(), 'la gare', 'Place de la Gare', 'rail', '#d8232a');
 // Vélocité, les coursiers à vélo (rue Louis-Meyer 7, entrée côté rue des Jardins) : une pause au bureau toutes les 3 livraisons
 const VELO = (() => { const a = (M.addr || []).find(a => a[2] === 'Rue Louis-Meyer 7'); return a && spotAt(PORTE_VELO[0] - 1.8, PORTE_VELO[1] - 1, 'Vélocité', 'Rue Louis-Meyer 7, entrée rue des Jardins', 'bicycle', '#ff8a1f'); })();
 let pauseAt = 0;
@@ -339,7 +387,7 @@ const MUSEES = [ // [musée, d'où vient l'objet (types OSM ou 'gare'), objets, 
   [/Musée des Contes/, /books|library/, ['un énorme livre de contes', 'une citrouille (pour le carrosse)', 'une pantoufle de verre, taille 36'], ['Va chercher $ chez « @ »', 'Apporte $ au @, avant minuit']],
 ];
 function special(kind) { // missions à thème ; renvoie false si la ville n'a pas ce qu'il faut
-  const pr = (from, to, it, k, txt) => { mission = new Livraison({ from, to, item: it, kind: k || '', criT: 4, txt }); banner(`Nouvelle course : ${txt[0][0].toLowerCase() + txt[0].slice(1)}.`, mission.app); return true; };
+  const pr = (from, to, it, k, txt) => { mission = new Livraison({ from, to, item: it, kind: k || '', criT: 4, txt }); banner(`Nouvelle course : ${minus(txt[0])}.`, mission.app); return true; };
   if (kind === 'nestle' && NESTLE.length) { const n = pick(NESTLE), g = garePt(), it = pick(['un petit sachet mystérieux', 'une enveloppe « top secret »', 'un échantillon de cacao très rare', 'une capsule prototype']);
     return g && pr(g, n, it, 'casse', [`${n.n} : va chercher ${it} à la gare, sans poser de questions`, `Rapporte ${it} à ${n.n}`]); }
   if (kind === 'art') { const m = kinds(/museum|gallery|^arts_centre$/); if (m.length < 2) return false; const a = pick(m), b = pick(m.filter(x => x.n !== a.n)), it = pick(['un tableau de maître', 'une sculpture en verre', 'une momie (prêtée)', 'une installation vidéo', 'un vase Ming (probablement)']);
@@ -355,11 +403,11 @@ function special(kind) { // missions à thème ; renvoie false si la ville n'a p
     const a = pick(f), [x, y, n] = pick(c), to = spotAt(x, y, n === 'le cimetière' ? 'le cimetière' : n, '', 'cemetery', '#6b7280'), it = pick(['une couronne de fleurs', 'des chrysanthèmes', 'un bouquet de roses blanches']);
     return to && pr(a, to, it, 'casse', [`Va chercher ${it} chez « ${a.n} »`, `Dépose ${it} au ${to.n.replace(/^le /, '')}`]); }
   if (kind === 'favori') { // commerces et ateliers préférés (favoris.js)
-    const lieu = (q, ici) => q === 'ici' ? ici : q === 'gare' ? garePt() : pick(kinds(q).filter(p => p !== ici));
+    const lieu = (q, ici) => q === 'ici' ? ici : q === 'gare' ? garePt() : q === 'client' ? addrTarget(ici) : pick(kinds(q).filter(p => p !== ici));
     const L = FAVORIS.flatMap(f => { const ici = places.find(p => p.n === f.n); return ici ? f.courses.map(c => [ici, ...c]) : []; });
     for (const [ici, de, vers, its, [t1, t2], fragile] of L.sort(() => Math.random() - 0.5)) {
       const a = lieu(de, ici), b = lieu(vers, ici), it = pick(its); if (!a || !b || a === b) continue;
-      return pr(a, b, it, fragile ? 'casse' : '', [t1.replace('$', it).replace('@', (de === 'ici' ? b : a).n), t2.replace('$', it).replace('@', (vers === 'ici' ? a : b).n)]); }
+      return pr(a, b, it, fragile === true ? 'casse' : fragile || '', [t1.replace('$', it).replace('@', (de === 'ici' ? b : a).n), t2.replace('$', it).replace('@', (vers === 'ici' ? a : b).n)]); }
     return false; }
   return false;
 }
@@ -380,25 +428,32 @@ function newMission(want) {
   const to = addrTarget(from) || pick(places.filter(p => { const d = Math.hypot(p.tx - from.tx, p.ty - from.ty); return d > 180 && d < 650 && p.n !== from.n; }));
   mission = new Livraison({ from, to, item: it[0], kind: it[1] || '', cris: it[2], criT: 4,
     txt: [`Va chercher ${it[0]} chez « ${from.n} »`, to.home ? `Livre ${it[0]} chez un·e client·e, ${to.a}` : `Livre ${it[0]} chez « ${to.n} »`] });
-  banner(`Nouvelle course : ${mission.txt[0][0].toLowerCase() + mission.txt[0].slice(1)}.`, mission.app);
+  banner(`Nouvelle course : ${minus(mission.txt[0])}.`, mission.app);
 }
 function missionTarget() { // en voiture on vise le bord de la route, à pied ou à vélo la porte
   const t = mission && mission.cible(); if (t?.pied) [t.tx, t.ty] = player.inV && !leger(player.inV) ? t.auto : t.pied; return t;
 }
+let tcR = null;
 function stepMission(dt) {
-  if (!mission) { if ((missionWait -= dt) <= 0) newMission(); return; }
+  if ((caserneT -= dt) <= 0) { caserneT = 5; camionCaserne(); }
+  const fb = tc && (tcR ||= tc.querySelector('[data-k="KeyR"]')), fd = player.inV?.m === 'pompiers' ? '' : 'none'; if (fb && fb.style.display !== fd) fb.style.display = fd; // 🔥 seulement au volant du camion (bouton cherché une fois)
+  if (player.inV?.m === 'pompiers' && !(mission instanceof Incendie) && !player.inV.dit) { player.inV.dit = 1; banner(`🚒 Camion des pompiers : ${TOUCH ? 'touche 🔥' : [...(navigator.getGamepads?.() || [])].some(Boolean) ? '○' : 'R'} pour partir au feu.`, 'SDIS Riviera'); }
+  if (!mission) { if ((missionWait -= dt) <= 0) { missionWait = 3; player.inV?.m === 'pompiers' ? newIncendie() : newMission(); } return; } // au volant du camion de pompiers, sans course en cours : un incendie
   mission.step(dt);
 }
 function failMission(text) { mission.echec(text); }
 
 // ---------- messages ----------
+// minuscule en tête de phrase, sauf pour un nom propre des favoris (« Adrien Moretti attend… », « Félixette… »)
+const PROPRES = new Set((typeof FAVORIS !== "undefined" ? FAVORIS : []).flatMap(f => `${f.n} ${f.qui || ''}`.split(/[\s,]+/)).filter(w => /^[A-ZÀ-Ý]/.test(w)));
+const minus = s => PROPRES.has(s.split(/[\s,]/)[0]) ? s : s[0].toLowerCase() + s.slice(1);
 // notifications façon téléphone, sous la mission en haut
 const notifs = [];
 function banner(t, from = 'Vélocité') { notifs.unshift({ t, from, T: 5.5, age: 0 }); notifs.length = Math.min(notifs.length, 3); sound.ping?.(); }
 
 // ---------- son : bruitages enregistrés (jeu/sons, chargés au premier geste) ----------
 const sound = (() => {
-  let ac = null, out = null, muted = false, eng = null, sir = null, accT = 0, lent = true;
+  let ac = null, out = null, muted = false, eng = null, sir = null, accT = 0, lent = true, majT = 0; // majT : réglages du moteur et de la sirène 10 fois par seconde (avant : à chaque image)
   const B = {}, NOMS = ['ralenti', 'accelere', 'moto', 'bateau', 'klaxon', 'tuttut', 'dring', 'sirene', 'choc', 'crash', 'pas', 'portiere', 'colis', 'livre', 'rate', 'ping',
     ...[1, 2, 3, 4, 5, 6, 7, 8].map(i => 'pong' + i), ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => 'aie' + i)];
   function start() {
@@ -427,21 +482,22 @@ const sound = (() => {
   }
   const hasard = (p, k) => p + (1 + Math.random() * k | 0);
   return {
-    start, get muted() { return muted; }, toggle() { muted = !muted; }, set muted(m) { muted = m; },
+    start, get ok() { return !!ac; }, get muted() { return muted; }, toggle() { muted = !muted; }, set muted(m) { muted = m; },
     engine(on, speed, kind) { // à chaque image : moteur du véhicule du joueur + sirène la plus proche
       if (!ac) return;
       const t = ac.currentTime, n = kind === 'boat' ? 'bateau' : kind === 'moto' ? 'moto' : 'ralenti';
-      if (B[n] && eng?.n !== n) { eng?.s.stop(); eng = boucle(n); }
+      if (B[n] && eng?.n !== n) { eng?.s.stop(); eng = boucle(n); majT = 0; }
+      if (on && n === 'ralenti' && lent && speed > 3 && t > accT) { play('accelere', 0.35); accT = t + 6; } // démarrage franc
+      lent = speed < 1.5;
+      if (t < majT) return; majT = t + 0.1;
       if (eng) {
         eng.g.gain.setTargetAtTime(on && !muted ? 0.3 : 0, t, 0.1);
         eng.s.playbackRate.setTargetAtTime(Math.min(2.2, 0.8 + speed * 0.06), t, 0.1);
       }
-      if (on && n === 'ralenti' && lent && speed > 3 && t > accT) { play('accelere', 0.35); accT = t + 6; } // démarrage franc
-      lent = speed < 1.5;
       if (!B.sirene) return;
       sir ||= boucle('sirene');
-      let d = Infinity; for (const v of vehicles) if (v.urgence && v.ai) d = Math.min(d, Math.hypot(v.x - player.x, v.y - player.y));
-      sir.g.gain.setTargetAtTime(muted ? 0 : 0.35 * Math.max(0, 1 - d / 90) ** 2, t, 0.2);
+      let d = Infinity; for (const v of vehicles) if (sirene(v) && v !== player.inV) d = Math.min(d, Math.hypot(v.x - player.x, v.y - player.y));
+      sir.g.gain.setTargetAtTime(muted ? 0 : 0.22 * Math.max(0, 1 - d / 70) ** 3, t, 0.4); // crescendo : très faible de loin, monte vraiment dans les 30 derniers mètres
     },
     horn: () => play('klaxon', 0.6),
     tut: velo => play(velo ? 'dring' : 'tuttut', velo ? 0.4 : 0.5), // tut-tut d'une voiture bloquée, dring d'un vélo
@@ -457,4 +513,19 @@ const sound = (() => {
     fail: () => play('rate', 0.6),
   };
 })();
+// ---------- radio : flux en direct dans les zones « radio » du tableau de bord (ou partout en voiture, selon le réglage) ----------
+const STATIONS = { 'Rouge FM': 'https://rougefm.ice.infomaniak.ch/rougefm-high.mp3', 'Radio Chablais': 'https://radiochablais.ice.infomaniak.ch/radiochablais-high.mp3',
+  'Radio Lac': 'https://radiolac.ice.infomaniak.ch/radiolac-high.mp3', 'LFM': 'https://lausannefm.ice.infomaniak.ch/lausannefm-high.mp3',
+  'One FM': 'https://onefm.ice.infomaniak.ch/onefm-high.mp3', 'GRRIF': 'https://grrif.ice.infomaniak.ch/grrif-128.aac' };
+const radio = (() => { let a = null, k = 0, refus = false; // refus : lecture refusée, on ne réessaie qu'après être sorti·e de la zone
+  const stop = () => { if (a) { a.pause(); a.removeAttribute('src'); a.load(); a = null; } }; // coupe aussi le téléchargement du flux
+  return { stop, get on() { return !!a; }, step(dt) {
+    if ((k -= dt) > 0) return; k = 0.5;
+    const mode = RV.radio || 'dans les zones radio', nom = STATIONS[RV.station] ? RV.station : 'Rouge FM';
+    const z = mode === 'dans les zones radio' ? zonesDe('radio').find(z => dansZone(player.x, player.y, z.pts)) : null;
+    const veut = sound.ok && !sound.muted && !paused && (mode === 'partout en voiture' ? !!player.inV && !leger(player.inV) && player.inV.type !== 'boat' : !!z);
+    if (!veut) { refus = false; return stop(); }
+    if (!a && !refus) { a = new Audio(STATIONS[nom]); a.volume = (RV.volume_radio ?? 60) / 100 * 0.7; a.play().catch(() => { refus = true; stop(); }); banner(`📻 ${nom} en direct${z?.nom ? ' · ' + z.nom : ''}`, 'Radio'); }
+  } }; })();
+
 

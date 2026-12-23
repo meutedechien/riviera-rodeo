@@ -2,10 +2,17 @@
 // Riviera Rodéo — dessin, trains et nuit (partie 7/8, voir CLAUDE.md)
 // ---------- dessin ----------
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
-let dpr = 1;
-function resize() { dpr = Math.min(devicePixelRatio || 1, TOUCH ? 1.5 : 9); /* tablette : 1,5 suffit à l'œil, presque deux fois moins de pixels */ cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
+let dpr = 1, qual = 1; // qual : baisse de résolution automatique si la machine peine (qualite())
+function qualite(ms) { // ms = temps de calcul de l'image (pas l'écart entre deux images : à 120 Hz il cache le travail) ; moyenne sur 120 images : > 11 ms → moins de pixels, < 5 ms → on remonte
+  if (opts.hd) return;
+  const q = qualite; q.s = (q.s || 0) + Math.min(ms, 200); q.n = (q.n || 0) + 1; if (q.n < 120) return;
+  const moy = q.s / q.n; q.s = q.n = 0;
+  if (moy > 11 && qual > 0.45) { qual = Math.max(0.45, qual - 0.15); resize(); } else if (moy < 5 && qual < 1) { qual = Math.min(1, qual + 0.1); resize(); }
+}
+function resize() { dpr = Math.max(0.5, Math.min(devicePixelRatio || 1, TOUCH ? 1.5 : 2, Math.sqrt((TOUCH ? 2.4e6 : 6e6) / (innerWidth * innerHeight))) * qual); /* tablette : 1,5 suffit à l'œil ; au plus 2,4 Mpx sur tablette, 6 sur ordinateur (écran 4K : sinon 8 Mpx à repeindre à chaque image) */ cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; }
 addEventListener('resize', resize); resize();
-const cam = { x: player.x, y: player.y, z: 15 };
+const cam = { x: player.x, y: player.y, z: 15, r: 0 }; // r : rotation de la vue (option « nord » décochée : le véhicule regarde vers le haut)
+const versMonde = (x, y) => { const c = Math.cos(cam.r), s = Math.sin(cam.r); return [x * c + y * s, -x * s + y * c]; }; // direction à l'écran → direction dans la ville
 
 // pastilles rondes façon radar : couleur = famille, pictogramme Maki
 const FOOD = '#e5533d', DRINK = '#8e44ad', SHOP = '#2f7fd8', HEALTH = '#24a35a', MONEY = '#d9a400', CULTURE = '#c0392b', SLEEP = '#3d5fc4', OTHER = '#6b7280';
@@ -113,7 +120,20 @@ function drawMesh(m, P, cx, cy, t) {
     }
   }
 }
-function drawCar(v) {
+function drawCar(v) { drawCar1(v); if (v === player.inV && mission?.kind === 'gros' && mission.stage === 1) drawGros(v, mission.item); }
+function drawGros(v, item) { // l'objet encombrant, posé dans la caisse du cargo, sur la remorque ou sur le toit
+  const d = v.type === 'bike' ? (v.m === 'cargo' ? 0.8 : -2.3) : 0;
+  ctx.save(); ctx.translate(v.x + Math.cos(v.a) * d, v.y + Math.sin(v.a) * d); ctx.rotate(v.a + (v.spin > 0 ? v.spin * 10.5 : 0)); ctx.scale(v.type === 'bike' ? 2 : 1.5, v.type === 'bike' ? 2 : 1.5); ctx.shadowColor = 'rgba(255,255,255,0.9)'; ctx.shadowBlur = 6; // bien visible : plus grand, halo clair // spin : figure de skate (un tour)
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(0.15, 0.15, 0.9, 0.55, 0, 0, 7); ctx.fill();
+  if (/sapin|buis/.test(item)) { ctx.fillStyle = '#7a4a26'; ctx.fillRect(-1.2, -0.08, 0.4, 0.16); for (const [x, r] of [[-0.9, 0.62], [-0.3, 0.5], [0.25, 0.36], [0.7, 0.22]]) { ctx.fillStyle = '#2f7a3a'; ctx.beginPath(); ctx.moveTo(x - 0.25, -r); ctx.lineTo(x + 0.45, 0); ctx.lineTo(x - 0.25, r); ctx.fill(); } ctx.fillStyle = '#e8c42a'; ctx.beginPath(); ctx.arc(1.05, 0, 0.1, 0, 7); ctx.fill(); }
+  else if (/contrebasse/.test(item)) { ctx.fillStyle = '#26272b'; ctx.beginPath(); ctx.ellipse(-0.45, 0, 0.55, 0.42, 0, 0, 7); ctx.ellipse(0.2, 0, 0.35, 0.3, 0, 0, 7); ctx.fill(); ctx.fillRect(0.4, -0.07, 0.75, 0.14); }
+  else if (/piano/.test(item)) { ctx.fillStyle = '#1b1b1d'; ctx.fillRect(-0.75, -0.5, 1.5, 1); ctx.fillStyle = '#f4f4f0'; ctx.fillRect(-0.7, 0.28, 1.4, 0.18); ctx.fillStyle = '#1b1b1d'; for (let i = 0; i < 10; i++) ctx.fillRect(-0.62 + i * 0.14, 0.28, 0.05, 0.1); }
+  else if (/armoire|borne|cheval/.test(item)) { ctx.fillStyle = '#8a5a34'; ctx.fillRect(-0.7, -0.45, 1.4, 0.9); ctx.strokeStyle = '#5a3820'; ctx.lineWidth = 0.06; ctx.strokeRect(-0.7, -0.45, 1.4, 0.9); ctx.beginPath(); ctx.moveTo(0, -0.45); ctx.lineTo(0, 0.45); ctx.stroke(); }
+  else if (/skis|échelle/.test(item)) { ctx.fillStyle = /skis/.test(item) ? '#d8402f' : '#c0c4c8'; ctx.fillRect(-1.1, -0.25, 2.2, 0.12); ctx.fillRect(-1.1, 0.13, 2.2, 0.12); if (!/skis/.test(item)) for (let i = -1; i <= 1; i += 0.4) ctx.fillRect(i, -0.25, 0.06, 0.5); }
+  else { ctx.fillStyle = '#c79a63'; ctx.fillRect(-0.6, -0.45, 1.2, 0.9); ctx.fillStyle = '#e9d6a8'; ctx.fillRect(-0.6, -0.06, 1.2, 0.12); } // gros carton scotché
+  ctx.restore();
+}
+function drawCar1(v) {
   const L = v.l / 2, W = v.w / 2;
   ctx.save(); ctx.translate(v.x, v.y); ctx.rotate(v.a);
   if (v.type === 'bike') {
@@ -130,6 +150,8 @@ function drawCar(v) {
       else if (v.charge === 'chien') { ctx.fillStyle = '#8a5a34'; ctx.beginPath(); ctx.ellipse(0.48, 0, 0.26, 0.15, 0, 0, 7); ctx.fill(); rond(0.78, 0, 0.12, '#a06a3e'); rond(0.74, -0.12, 0.05, '#5a3820'); rond(0.74, 0.12, 0.05, '#5a3820'); rond(0.89, 0, 0.035, '#1b1b1d'); }
       ctx.translate(-0.5, 0);
     }
+    if (v.motif === 'remorque') { ctx.strokeStyle = '#555'; ctx.lineWidth = 0.06; ctx.beginPath(); ctx.moveTo(-0.9, 0); ctx.lineTo(-1.25, 0); ctx.stroke();
+      ctx.fillStyle = '#1b1b1d'; ctx.fillRect(-1.8, -0.5, 0.3, 0.1); ctx.fillRect(-1.8, 0.4, 0.3, 0.1); ctx.fillStyle = v.motifCol; ctx.fillRect(-2.2, -0.42, 0.95, 0.84); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(-2.12, -0.34, 0.79, 0.68); }
     if (v.motif === 'panier') { ctx.fillStyle = v.motifCol; ctx.fillRect(0.68, -0.28, 0.42, 0.56); ctx.strokeStyle = '#5a3d22'; ctx.lineWidth = 0.05; ctx.strokeRect(0.68, -0.28, 0.42, 0.56); }
     if (v.motif === 'fanion') { ctx.strokeStyle = '#ddd'; ctx.lineWidth = 0.04; ctx.beginPath(); ctx.moveTo(-0.75, 0); ctx.lineTo(-1.5, -0.5); ctx.stroke(); ctx.fillStyle = v.motifCol; ctx.beginPath(); ctx.moveTo(-1.5, -0.5); ctx.lineTo(-1.2, -0.75); ctx.lineTo(-1.32, -0.38); ctx.fill(); }
     ctx.strokeStyle = v.motif === 'fluo' ? v.motifCol : '#1b1b1d'; ctx.lineWidth = 0.18; ctx.beginPath(); ctx.moveTo(-0.9, 0); ctx.lineTo(-0.45, 0); if (v.m !== 'cargo') { ctx.moveTo(0.45, 0); ctx.lineTo(0.9, 0); } ctx.stroke();
@@ -176,7 +198,7 @@ function drawCar(v) {
     ctx.fillStyle = '#7b5a3a'; ctx.fillRect(-L * 0.6, -W * 0.6, L * 0.9, W * 1.2);
     ctx.restore(); return;
   }
-  if (v.type === 'car' && v.m === undefined) { v.m = Math.random() < 0.06 ? 'taxi' : pick(['berline', 'berline', 'sport', 'cabrio', 'compacte', 'compacte']); if (v.m === 'taxi') v.color = '#f2c230'; } // les taxis sont jaunes
+  if (v.type === 'car' && v.m === undefined) { v.m = Math.random() < (RV.taxis ?? 6) / 100 ? 'taxi' : pick(['berline', 'berline', 'sport', 'cabrio', 'compacte', 'compacte']); if (v.m === 'taxi') v.color = '#f2c230'; } // les taxis sont jaunes
   const m = v.type === 'car' ? v.m : v.type;
   ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.roundRect(-L + 0.3, -W + 0.35, v.l, v.w, 0.5); ctx.fill();
   ctx.fillStyle = '#151517'; // roues qui dépassent un peu
@@ -219,9 +241,9 @@ function drawCar(v) {
     if (v.m === 'ambulance') { ctx.fillStyle = '#d8232a'; ctx.fillRect(-L * 0.4 - 0.15, -0.5, 0.3, 1); ctx.fillRect(-L * 0.4 - 0.5, -0.15, 1, 0.3); }
     if (v.m === 'pompiers') { ctx.strokeStyle = '#d9dcdf'; ctx.lineWidth = 0.1; ctx.beginPath(); for (const y of [-0.35, 0.35]) { ctx.moveTo(-L + 0.4, y); ctx.lineTo(L * 0.4, y); } for (let x = -L + 0.6; x < L * 0.4; x += 0.5) { ctx.moveTo(x, -0.35); ctx.lineTo(x, 0.35); } ctx.stroke(); } // échelle
     if (v.m === 'poste') { ctx.fillStyle = '#1b1b1d'; ctx.fillRect(-L * 0.85, -W + 0.05, L * 1.2, 0.12); ctx.fillRect(-L * 0.85, W - 0.17, L * 1.2, 0.12); ctx.fillStyle = '#d8232a'; ctx.fillRect(-L * 0.2, -0.22, 0.44, 0.44); ctx.fillStyle = '#fff'; ctx.fillRect(-0.09, -0.15, 0.06, 0.3); ctx.fillRect(-0.19, -0.03, 0.26, 0.06); } // logo
-    if (v.m !== 'poste') { const on = v.urgence && performance.now() % 500 < 250, gx = v.m === 'pompiers' ? L * 0.6 : v.m === 'police' ? -L * 0.05 : L * 0.25; // gyrophares
-      ctx.fillStyle = on ? '#4aa3ff' : '#1d3f7a'; ctx.fillRect(gx, -0.55, 0.25, 0.4); ctx.fillStyle = !on && v.urgence ? '#4aa3ff' : '#1d3f7a'; ctx.fillRect(gx, 0.15, 0.25, 0.4);
-      if (v.urgence) { ctx.fillStyle = 'rgba(74,163,255,0.18)'; ctx.beginPath(); ctx.arc(gx + 0.12, on ? -0.35 : 0.35, 1.6, 0, 7); ctx.fill(); } }
+    if (v.m !== 'poste') { const on = sirene(v) && performance.now() % 500 < 250, gx = v.m === 'pompiers' ? L * 0.6 : v.m === 'police' ? -L * 0.05 : L * 0.25; // gyrophares
+      ctx.fillStyle = on ? '#4aa3ff' : '#1d3f7a'; ctx.fillRect(gx, -0.55, 0.25, 0.4); ctx.fillStyle = !on && sirene(v) ? '#4aa3ff' : '#1d3f7a'; ctx.fillRect(gx, 0.15, 0.25, 0.4);
+      if (sirene(v)) { ctx.fillStyle = 'rgba(74,163,255,0.18)'; ctx.beginPath(); ctx.arc(gx + 0.12, on ? -0.35 : 0.35, 1.6, 0, 7); ctx.fill(); } }
   }
   if (v.livre) { // livraison en cours : cartons posés derrière et feux de détresse
     ctx.fillStyle = '#8d939b'; ctx.fillRect(-L - 0.7, -W * 0.8, 0.7, W * 1.6);
@@ -305,6 +327,13 @@ function solCache(z, cx, cy, vw, vh, bouge) { // bouge : on roule ou le zoom cha
   if (!va(solC)) { for (const _ of preparerSol(solN, key, z, cx, cy, vw, vh)); echange(); }
   return solC;
 }
+// morceaux de chemins (souterrains, ruisseaux) avec leur boîte : on ne trace que ceux à l'écran, un seul Path2D gardé tant que la liste vue ne change pas
+const boite = (pts, e) => { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const [x, y] of pts) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); } return [a - e, b + e, c - e, d + e]; };
+function vus(m, x0, x1, y0, y1) { let cle = ''; for (let i = 0; i < m.length; i++) { const o = m[i]; if (o[1] > x0 && o[0] < x1 && o[3] > y0 && o[2] < y1) cle += i + ','; }
+  if (cle !== m.cle) { m.cle = cle; m.vu = null; if (cle) { m.vu = new Path2D(); for (const i of cle.split(',')) if (i) m.vu.addPath(m[i][4]); } } return m.vu; }
+const couvreM = [...ugs.map(r => { const q = r.p.map(xy); return [...boite(q, r.w), ruban(new Path2D(), q, r.w + 1)]; }), ...(M.railBridges || []).map(l => [...boite(l, 8), ruban(new Path2D(), l, 8)]), ...railPonts.map(b => [b.x0, b.x1, b.y0, b.y1, b.path])]; // = couvre (monde.js), en morceaux
+const filetsM = [7, 2.2].map(w => [w, (M.streams || []).filter(r => r.w === w).map(r => [...boite(r.p, w), path([r.p], false)])]); // = GROUND.streams, en morceaux
+const LAC = boite(M.lake, 0);
 // houle : tuile de reflets sans raccord (sommes de sinus de période entière), une fois pour toutes
 const HOULE = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), d = g.createImageData(256, 256), k = Math.PI / 128;
   for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { const u = x * k, v = y * k, w = Math.sin(3 * u + 2 * Math.sin(2 * v) + Math.sin(5 * v)) + Math.sin(7 * v + 1.6 * Math.sin(3 * u) + 0.8 * Math.sin(4 * u + 2 * v)), i = (y * 256 + x) * 4;
@@ -339,6 +368,19 @@ function drawBord(x0, x1, y0, y1) {
   ctx.drawImage(bordC, -m, -m, bordC.width * k, bordC.height * k);
   ctx.fillStyle = BRUME; ctx.beginPath(); ctx.rect(x0 - 50, y0 - 50, x1 - x0 + 100, y1 - y0 + 100); ctx.rect(-a, -a, GW + 2 * a, GH + 2 * a); ctx.fill('evenodd');
 }
+// La Fourchette (8 m, plantée dents dans le lac devant l'Alimentarium) : ombre couchée sur l'eau, vue d'en haut en fausse perspective
+const FOURCHETTE = M.pois.find(p => p.n === 'La Fourchette');
+function drawFourchette(f, P, t) {
+  const forme = (pt, w) => { // pt(dx, h) → point écran ; dx : écart dans le plan de la fourchette, h : hauteur. Dents dans l'eau, manche vers le ciel
+    ctx.lineWidth = w * 0.55; ctx.beginPath(); for (const d of [-0.5, -0.17, 0.17, 0.5]) { ctx.moveTo(...pt(d, 0)); ctx.lineTo(...pt(d, 1.3)); } ctx.stroke(); // quatre dents qui sortent de l'eau
+    ctx.lineWidth = w * 0.8; ctx.beginPath(); ctx.moveTo(...pt(-0.5, 1.3)); ctx.lineTo(...pt(0.5, 1.3)); ctx.moveTo(...pt(-0.5, 1.3)); ctx.quadraticCurveTo(...pt(-0.5, 1.9), ...pt(0, 2.3)); ctx.moveTo(...pt(0.5, 1.3)); ctx.quadraticCurveTo(...pt(0.5, 1.9), ...pt(0, 2.3)); ctx.stroke();
+    ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(...pt(0, 2.3)); ctx.lineTo(...pt(0, 8)); ctx.stroke(); }; // manche
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const k of [0, 0.5]) { const q = (t * 0.25 + k) % 1; ctx.strokeStyle = `rgba(255,255,255,${0.5 * (1 - q)})`; ctx.lineWidth = 0.12; ctx.beginPath(); ctx.ellipse(f.x, f.y, 0.5 + q * 2.5, 0.4 + q * 2, 0, 0, 7); ctx.stroke(); } // ronds dans l'eau
+  ctx.strokeStyle = 'rgba(10,30,50,0.3)'; forme((d, h) => [f.x + d + h * 0.55, f.y - h * 0.8], 0.4); // ombre sur l'eau
+  ctx.strokeStyle = '#7d858c'; forme((d, h) => P(f.x + d, f.y, h), 0.42); ctx.strokeStyle = '#e4e8ec'; forme((d, h) => P(f.x + d - 0.05, f.y - 0.05, h), 0.2); // inox : bord sombre, reflet clair
+  ctx.restore();
+}
 function render() {
   for (const e of vehicles) if (e.ai || e.vx || e.vy || e === player.inV || e.dehors === undefined) niveau(e);
   for (const e of peds) niveau(e);
@@ -354,33 +396,36 @@ function render() {
     if (epure) zCible *= epure.zoom;
     cam.z += (zCible - cam.z) * (tb || garageDiv || cam.z > 30 ? 0.08 : 0.04);
   }
-  const z = cam.z * dpr, vw = innerWidth / cam.z, vh = innerHeight / cam.z, H = Math.max(vh * 0.8, 80); // hauteur de la caméra en m (plus bas = façades plus visibles ; 80 m mini pour garder les ruelles lisibles)
+  { const rc = ex.on || opts.nord || mission?.match ? 0 : v ? -v.a - Math.PI / 2 : cam.r; cam.r = Math.atan2(Math.sin(cam.r + angDiff(cam.r, rc) * 0.05), Math.cos(cam.r + angDiff(cam.r, rc) * 0.05)); if (Math.abs(cam.r) < 1e-3 && rc === 0) cam.r = 0; } // à pied : la vue garde son dernier angle
+  const z = cam.z * dpr, D = cam.r ? Math.hypot(innerWidth, innerHeight) : 0, vw = (D || innerWidth) / cam.z, vh = (D || innerHeight) / cam.z, H = Math.max(vh * 0.8, 80); // hauteur de la caméra en m (plus bas = façades plus visibles ; 80 m mini pour garder les ruelles lisibles)
   const kx = (Math.random() - 0.5) * shake * 1.2, ky = (Math.random() - 0.5) * shake * 1.2, cx = cam.x + kx, cy = cam.y + ky;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = BRUME; ctx.fillRect(0, 0, cv.width, cv.height);
-  ctx.setTransform(z, 0, 0, z, cv.width / 2 - cx * z, cv.height / 2 - cy * z);
+  ctx.setTransform(1, 0, 0, 1, cv.width / 2, cv.height / 2); ctx.rotate(cam.r); ctx.scale(z, z); ctx.translate(-cx, -cy);
   ctx.imageSmoothingEnabled = true;
   const x0 = cx - vw / 2 - 30, x1 = cx + vw / 2 + 30, y0 = cy - vh / 2 - 30, y1 = cy + vh / 2 + 30;
   const S = solCache(z, cx, cy, vw, vh, sp > 2 || Math.abs(cam.z / zCible - 1) > 0.02); // en roulant : le zoom suit la vitesse, on ne retrace net qu'à l'arrêt
-  ctx.drawImage(S.a, S.x0, S.y0, S.w, S.h);
+  const solVu = c => { const k = c.width / S.w, a = Math.max(x0, S.x0), b = Math.max(y0, S.y0), e = Math.min(x1, S.x0 + S.w), d = Math.min(y1, S.y0 + S.h); if (e > a && d > b) ctx.drawImage(c, (a - S.x0) * k, (b - S.y0) * k, (e - a) * k, (d - b) * k, a, b, e - a, d - b); }; // le cache déborde de la vue : ne copier que ce qui se voit
+  solVu(S.a);
   (() => { // eau vivante : vaguelettes qui scintillent sur le lac, filets de courant sur la Veveyse et les ruisseaux
     const t = performance.now() / 1000;
-    ctx.save(); ctx.clip(lakePath); // lac : deux nappes de houle qui glissent l'une sur l'autre, des éclats de soleil, l'écume qui va et vient au bord
-    for (const [k, dx, dy, al] of [[0.22, 1.1, 0.5, 0.26], [0.37, -0.7, 0.9, 0.2]]) { const T = 256 * k, ox = (t * dx) % T, oy = (t * dy) % T; ctx.save(); ctx.translate(ox, oy); ctx.scale(k, k); ctx.globalAlpha = al; ctx.fillStyle = HOULE; ctx.fillRect((x0 - ox) / k, (y0 - oy) / k, (x1 - x0) / k, (y1 - y0) / k); ctx.restore(); }
+    const lx0 = Math.max(x0, LAC[0]), lx1 = Math.min(x1, LAC[1]), ly0 = Math.max(y0, LAC[2]), ly1 = Math.min(y1, LAC[3]);
+    if (lx1 > lx0 && ly1 > ly0) { ctx.save(); ctx.clip(lakePath); // lac : deux nappes de houle qui glissent l'une sur l'autre, des éclats de soleil, l'écume qui va et vient au bord
+    for (const [k, dx, dy, al] of [[0.22, 1.1, 0.5, 0.26], [0.37, -0.7, 0.9, 0.2]]) { const T = 256 * k, ox = (t * dx) % T, oy = (t * dy) % T; ctx.save(); ctx.translate(ox, oy); ctx.scale(k, k); ctx.globalAlpha = al; ctx.fillStyle = HOULE; ctx.fillRect((lx0 - ox) / k, (ly0 - oy) / k, (lx1 - lx0) / k, (ly1 - ly0) / k); ctx.restore(); }
     ctx.fillStyle = '#fff'; const pas = cam.z < 5 ? 14 : 7;
-    for (let gx = Math.floor(x0 / pas) * pas; gx < x1; gx += pas) for (let gy = Math.floor(y0 / pas) * pas; gy < y1; gy += pas) {
+    for (let gx = Math.floor((lx0 - pas) / pas) * pas; gx < lx1; gx += pas) for (let gy = Math.floor((ly0 - pas) / pas) * pas; gy < ly1; gy += pas) {
       const h = Math.sin(gx * 12.9898 + gy * 78.233) * 43758.5453, r = h - Math.floor(h), a = Math.sin(t * (0.6 + r) + r * 40); if (a < 0.8) continue;
       const x = gx + r * pas, y = gy + (r * 13 % 1) * pas, q = (a - 0.8) * 5; ctx.globalAlpha = q * 0.8; ctx.beginPath(); ctx.ellipse(x, y, 0.2 + q * 0.5, 0.07 + q * 0.06, 0, 0, 7); ctx.fill(); }
     ctx.lineCap = 'round'; ctx.strokeStyle = '#fff'; for (const [ph, d] of [[0, 9], [2.1, 13]]) { const m = 0.5 + 0.5 * Math.sin(t * 0.8 + ph); ctx.globalAlpha = 0.16 + 0.22 * (1 - m); ctx.lineWidth = 1.6 + 3.4 * m; ctx.setLineDash([d, 3, d * 0.6, 5]); ctx.lineDashOffset = t * 0.5 + ph * 9; ctx.stroke(GROUND.shore); }
-    ctx.setLineDash([]); ctx.restore();
+    ctx.setLineDash([]); ctx.restore(); }
     // plusieurs filets décalés (de moins d'une demi-largeur : ils restent dans le lit), chacun à sa vitesse
     ctx.save(); ctx.lineCap = 'round';
-    for (const [, w, p] of GROUND.streams) for (const [ox, oy, v, d1, d2, al] of WATER_FILETS) {
+    for (const [w, m] of filetsM) { const p = vus(m, x0, x1, y0, y1); if (p) for (const [ox, oy, v, d1, d2, al] of WATER_FILETS) {
       const k = w / 7; ctx.save(); ctx.translate(ox * k, oy * k); ctx.strokeStyle = `rgba(255,255,255,${al})`; ctx.lineWidth = Math.max(0.25, w * 0.06);
-      ctx.setLineDash([d1, d2, d1 * 0.5, d2 * 1.6]); ctx.lineDashOffset = -t * v; ctx.stroke(p); ctx.restore(); }
+      ctx.setLineDash([d1, d2, d1 * 0.5, d2 * 1.6]); ctx.lineDashOffset = -t * v; ctx.stroke(p); ctx.restore(); } }
     ctx.setLineDash([]); ctx.restore();
   })();
-  ctx.drawImage(S.b, S.x0, S.y0, S.w, S.h);
+  solVu(S.b);
   const vis = blds.filter(b => b.x1 > x0 && b.x0 < x1 && b.y1 > y0 && b.y0 < y1);
   // ombres portées
   ctx.fillStyle = 'rgba(20,20,40,0.22)';
@@ -398,7 +443,7 @@ function render() {
     quad(P, w.p.map(([x, y]) => [x, y, 1.1]), '#cfc6b4');
   }
   { const c = new Path2D(); let n = 0; for (const [x, y] of percees) if (x > x0 && x < x1 && y > y0 && y < y1) { c.moveTo(x + 1.3, y); c.arc(x, y, 1.3, 0, 7); n++; } // ouvertures dans les murets, là où passe un chemin
-    if (n) { ctx.save(); ctx.clip(c); ctx.drawImage(S.b, S.x0, S.y0, S.w, S.h); ctx.restore(); } }
+    if (n) { ctx.save(); ctx.clip(c); solVu(S.b); ctx.restore(); } }
   for (const sh of shelters) if (sh.x > x0 && sh.x < x1 && sh.y > y0 && sh.y < y1) drawShelter(sh, P);
   for (const [x, y, a] of tombes) if (x > x0 && x < x1 && y > y0 && y < y1) { // stèle : une plaque debout en tête de dalle, vue en perspective
     const c = Math.cos(a), s = Math.sin(a), bx = x + s * 0.9, by = y - c * 0.9, A = [bx - c * 0.42, by - s * 0.42], B = [bx + c * 0.42, by + s * 0.42], [ax, ay] = P(A[0], A[1], 0.9), [qx, qy] = P(B[0], B[1], 0.9);
@@ -434,6 +479,14 @@ function render() {
   }
   for (const tb of terrasses) if (tb.x > x0 && tb.x < x1 && tb.y > y0 && tb.y < y1) drawTerrasse(tb, t);
   for (const p of peds) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, p.down > 0, t * p.sp * 2);
+  for (const o of OISEAUX) if (o.x > x0 && o.x < x1 && o.y > y0 && o.y < y1) { // cygne blanc (long cou) ou canard (tête verte), petite vague derrière
+    const s = o.cygne ? 1.2 : 0.8; ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.a);
+    if (o.sp > 0.1) { ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 0.08; ctx.beginPath(); ctx.moveTo(-0.9 * s, -0.4 * s); ctx.lineTo(-0.3 * s, 0); ctx.lineTo(-0.9 * s, 0.4 * s); ctx.stroke(); }
+    ctx.fillStyle = o.cygne ? '#f7f7f2' : '#8a6a48'; ctx.beginPath(); ctx.ellipse(0, 0, 0.55 * s, 0.3 * s, 0, 0, 7); ctx.fill();
+    if (o.cygne) { ctx.strokeStyle = '#f7f7f2'; ctx.lineWidth = 0.13; ctx.beginPath(); ctx.moveTo(0.3, 0); ctx.quadraticCurveTo(0.75, 0.05, 0.7, 0); ctx.stroke(); ctx.fillStyle = '#e8792a'; ctx.fillRect(0.75, -0.05, 0.15, 0.1); }
+    else { ctx.fillStyle = '#2f7a3a'; ctx.beginPath(); ctx.arc(0.38, 0, 0.16, 0, 7); ctx.fill(); ctx.fillStyle = '#e8b52a'; ctx.fillRect(0.5, -0.04, 0.1, 0.08); }
+    ctx.restore(); }
+  if (FOURCHETTE && FOURCHETTE.x > x0 - 15 && FOURCHETTE.x < x1 + 15 && FOURCHETTE.y > y0 - 15 && FOURCHETTE.y < y1 + 15) drawFourchette(FOURCHETTE, P, t);
   for (const o of vehicles) if (o.type === 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10) drawCar(o);
   for (const o of vehicles) if (o.type !== 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10) drawCar(o);
   for (const p of [...peds, ...(v ? [] : [player])]) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1 && cell(p.x, p.y) & GUE) { // dans la rivière : ronds dans l'eau et éclaboussures
@@ -444,9 +497,12 @@ function render() {
   const fantomes = ok => { for (const o of vehicles) if (o !== v && o.type !== 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10 && ok(o)) drawCar(o);
     for (const p of peds) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1 && ok(p)) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, p.down > 0, t * p.sp * 2); };
   // souterrains et ponts du train : le sol est redessiné par-dessus ce qui passe dessous, puis on dessine ce qui roule ou marche au-dessus
-  ctx.save(); ctx.clip(couvre); ctx.drawImage(S.b, S.x0, S.y0, S.w, S.h);
-  if (player.sous) { ctx.lineCap = 'butt'; ctx.strokeStyle = 'rgba(20,18,26,0.16)'; for (const [, w, p] of GROUND.ug) { ctx.lineWidth = +w; ctx.stroke(p); } } // on devine la route quand on est dedans
-  ctx.globalAlpha = 0.15; fantomes(e => !dessus(e)); ctx.restore(); // comme sous un arbre : on devine qui passe dessous
+  const couvreVu = vus(couvreM, x0 - 10, x1 + 10, y0 - 10, y1 + 10);
+  if (couvreVu) { ctx.save(); ctx.clip(couvreVu); solVu(S.b);
+    if (player.sous) { ctx.lineCap = 'butt'; ctx.strokeStyle = 'rgba(20,18,26,0.16)'; for (const [, w, p] of GROUND.ug) { ctx.lineWidth = +w; ctx.stroke(p); } } // on devine la route quand on est dedans
+    ctx.globalAlpha = 0.15; fantomes(e => !dessus(e)); ctx.restore(); } // comme sous un arbre : on devine qui passe dessous
+  const moiDessous = () => { ctx.globalAlpha = player.voile ?? 0.3; if (v) drawCar(v); else drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0); ctx.globalAlpha = 1; };
+  if (player.sous) moiDessous(); // sous terre : notre silhouette passe sous ce qui roule au-dessus
   for (const p of peds) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1 && dessus(p)) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, p.down > 0, t * p.sp * 2);
   for (const o of vehicles) if (o.type !== 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10 && dessus(o)) drawCar(o);
   if (!v && dessus(player)) drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0);
@@ -487,7 +543,14 @@ function render() {
   // silhouette du joueur par-dessus les toits, pour ne jamais le perdre dans les ruelles
   const sousArbre = M.trees.some(([x, y, r]) => Math.abs(x - player.x) < r && Math.abs(y - player.y) < r && Math.hypot(x - player.x, y - player.y) < r);
   player.voile = (player.voile ?? 0.45) + ((sousArbre ? 0.15 : player.sous || dedans ? 0.3 : 0.45) - (player.voile ?? 0.45)) * 0.08; ctx.globalAlpha = player.voile; // fondu, pas de saut // sous les feuillages, à peine deviné
-  if (v) drawCar(v); else drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0);
+  if (!player.sous) { if (v) drawCar(v); else drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0); }
+  ctx.globalAlpha = 1;
+  if (mission instanceof Incendie) { const f = mission.to, t = performance.now() / 1000, [fx, fy] = P(f.x, f.y, 9), k = mission.arrose ? Math.max(0.2, 1 - mission.eau / 4) : 1; // flammes sur le toit, fumée qui monte ; elles baissent quand on arrose
+    if (mission.arrose && v) { ctx.strokeStyle = 'rgba(120,190,255,0.8)'; ctx.lineWidth = 0.5; ctx.setLineDash([0.8, 0.5]); ctx.lineDashOffset = -t * 12; ctx.beginPath(); ctx.moveTo(v.x, v.y); ctx.quadraticCurveTo((v.x + fx) / 2, (v.y + fy) / 2 - 6, fx, fy); ctx.stroke(); ctx.setLineDash([]); }
+    for (let i = 0; i < 6; i++) { const a = (t * 0.4 + i / 6) % 1; ctx.fillStyle = `rgba(70,70,74,${0.35 * (1 - a)})`; ctx.beginPath(); ctx.arc(fx + Math.sin(i * 2 + t) * 2 + a * 6, fy - a * 14, 1.5 + a * 4, 0, 7); ctx.fill(); }
+    for (let i = 0; i < 9; i++) { const r = (1.2 + Math.sin(t * 9 + i * 1.7) * 0.4) * k, ox = Math.cos(i * 2.4) * 2.2 * k, oy = Math.sin(i * 2.4) * 2.2 * k - Math.abs(Math.sin(t * 6 + i)) * 1.2;
+      ctx.fillStyle = i % 3 ? '#ff7a1a' : '#ffd23a'; ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.arc(fx + ox, fy + oy, r, 0, 7); ctx.fill(); } ctx.globalAlpha = player.voile; }
+  if (typeof dessinerJoueurs === 'function') dessinerJoueurs(); // multijoueur (multi.js)
   ctx.globalAlpha = 1;
   for (const p of peds) if ((p.fixed || p.hail) && !p.down && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, false, 0);
   if (nuitFixe ?? opts.nuit) night(cx, cy, x0, x1, y0, y1, P, H, vis);
@@ -495,14 +558,14 @@ function render() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (mission?.match) { const m = mission.match; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 54px system-ui'; ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.fillStyle = '#fff'; // score en grand
     const yy = innerHeight * 0.24; ctx.strokeText(`${m.me} – ${m.op}`, innerWidth / 2, yy); ctx.fillText(`${m.me} – ${m.op}`, innerWidth / 2, yy); ctx.font = 'bold 15px system-ui'; ctx.lineWidth = 4; ctx.strokeText('toi – l’autre', innerWidth / 2, yy + 38); ctx.fillText('toi – l’autre', innerWidth / 2, yy + 38); }
-  let W = innerWidth, Hs = innerHeight; const toS = (x, y) => [(x - cx) * cam.z + innerWidth / 2, (y - cy) * cam.z + innerHeight / 2];
+  let W = innerWidth, Hs = innerHeight; const toS = (x, y) => { const c = Math.cos(cam.r), s = Math.sin(cam.r), dx = x - cx, dy = y - cy; return [(dx * c - dy * s) * cam.z + innerWidth / 2, (dx * s + dy * c) * cam.z + innerHeight / 2]; };
   const lift = (x, y, h) => { const k = H / (H - h); return toS(cx + (x - cx) * k, cy + (y - cy) * k); };
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const pastille = p => opts.icones && !epure || p === tg && !hideTg(); // option « icônes » décochée : seule la destination reste
+  const pastille = p => opts.icones && !epure || p.dd || p === tg && !hideTg(); // p.dd : partenaire Ding Dông (modes.js), toujours visible // option « icônes » décochée : seule la destination reste
   for (const p of places) {
     if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
     const [sx, sy] = lift(p.x, p.y, 10);
-    if (pastille(p)) drawBlip(p, sx, sy, p === tg && !hideTg() ? 26 : 18);
+    if (pastille(p)) { drawBlip(p, sx, sy, p === tg && !hideTg() ? 26 : p.dd ? 28 : 18); if (p.dd) { ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx, sy, 16, 0, 7); ctx.stroke(); } } // anneau jaune Ding Dông
   }
   for (const p of [...stops, ...(mission?.match ? [] : tables), ...(VELO ? [VELO] : [])]) if (pastille(p) && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) { const [sx, sy] = toS(p.x, p.y); drawBlip(p, sx, sy, p === tg && !hideTg() ? 26 : 18); }
   if (!epure) for (const [tr, x, y] of trainsVus) { // étiquette du train : ligne, destination, retard
@@ -519,7 +582,7 @@ function render() {
   }
   // flèche vers la cible
   if (tg && !hideTg()) {
-    const [px, py] = toS(player.x, player.y), a = Math.atan2(tg.ty - player.y, tg.tx - player.x), d = Math.hypot(tg.tx - player.x, tg.ty - player.y);
+    const [px, py] = toS(player.x, player.y), a = Math.atan2(tg.ty - player.y, tg.tx - player.x) + cam.r, d = Math.hypot(tg.tx - player.x, tg.ty - player.y);
     if (d > 12) {
       ctx.save(); ctx.translate(px + Math.cos(a) * 46, py + Math.sin(a) * 46); ctx.rotate(a);
       ctx.fillStyle = mission.stage ? '#38d16a' : '#ffd23a'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
@@ -536,12 +599,15 @@ function render() {
   // panneau en haut à gauche
   box(12, 12, 230, 62);
   ctx.fillStyle = '#ffd23a'; ctx.font = 'bold 20px system-ui'; ctx.fillText(`${money} CHF`, 24, 20);
+  if (typeof profilOk !== 'undefined' && profilOk) { ctx.fillStyle = '#9fe0ff'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'right'; ctx.fillText(`👤 ${nomEnLigne()}`, 232, 24); ctx.textAlign = 'left'; } // profil en ligne connecté
   ctx.fillStyle = '#ddd'; ctx.font = '13px system-ui';
   ctx.fillText(v ? `${v.type === 'boat' ? 'Bateau' : v.type === 'bus' ? 'Bus' : v.type === 'bike' ? (v.m === 'cargo' ? 'Vélo cargo' : 'Vélo') : TYPES[v.type].hud || 'Voiture'} · ${Math.round(sp * 3.6)} km/h` : 'À pied', 24, 48);
   ctx.textAlign = 'right'; ctx.fillText(`${deliveries} livraison${deliveries > 1 ? 's' : ''}`, 232, 48); ctx.textAlign = 'left';
   if (!TOUCH) { let kx = 14, ky = 80; ctx.globalAlpha = 0.75; ctx.textBaseline = 'middle'; // touches utiles, discrètes sous le compteur : 1re ligne fixe, 2e selon la situation
     const aide = [['H', 'menu'], ['M', 'carte'], ['C', 'explorer'], null, ['E', v ? 'descendre' : 'monter'], ...(v ? [...(v.type !== 'boat' ? [['Q', leger(v) ? 'sonnette' : 'klaxon']] : []), ['Espace', 'frein']] : [['Maj', 'courir']]), ...(opts.skate && (!v || v.type === 'skate') ? [['K', v ? 'ranger' : 'planche']] : [])];
-    for (const a of aide) { if (!a) { kx = 14; ky += 24; continue; } const [k, l] = a; ctx.font = 'bold 12px system-ui'; const kw = Math.max(19, ctx.measureText(k).width + 10); ctx.fillStyle = 'rgba(18,20,26,0.75)'; ctx.beginPath(); ctx.roundRect(kx, ky, kw, 19, 4); ctx.fill(); ctx.fillStyle = '#ffd23a'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(k, kx + kw / 2, ky + 10);
+    if (v?.m === 'pompiers') aide.push(['R', 'au feu']);
+    const pad = [...(navigator.getGamepads?.() || [])].some(Boolean), PADK = { H: 'Options', M: 'pavé', C: 'Share', E: '△', Q: 'R3', Espace: 'R1', Maj: 'L3', K: '▢', R: '○' }; // manette branchée : ses boutons à la place des touches
+    for (const a of aide) { if (!a) { kx = 14; ky += 24; continue; } const k = pad ? PADK[a[0]] : a[0], l = a[1]; ctx.font = 'bold 12px system-ui'; const kw = Math.max(19, ctx.measureText(k).width + 10); ctx.fillStyle = 'rgba(18,20,26,0.75)'; ctx.beginPath(); ctx.roundRect(kx, ky, kw, 19, 4); ctx.fill(); ctx.fillStyle = '#ffd23a'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(k, kx + kw / 2, ky + 10);
       ctx.textAlign = 'left'; ctx.font = 'bold 12px system-ui'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.strokeText(l, kx + kw + 5, ky + 10); ctx.fillStyle = '#fff'; ctx.fillText(l, kx + kw + 5, ky + 10); kx += kw + 15 + ctx.measureText(l).width; }
     ctx.globalAlpha = 1; ctx.textBaseline = 'top'; }
   const PORT = TOUCH && W < Hs; ctx.save(); if (PORT) ctx.translate(0, 138); // téléphone debout : mission et notifs sous le compteur
@@ -555,7 +621,7 @@ function render() {
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillStyle = col; ctx.font = 'bold 15px system-ui'; ctx.fillText(txt, bx + 48, 23, w - 60);
     ctx.fillStyle = '#d5d8de'; ctx.font = '13px system-ui'; ctx.fillText(adr ? '📍 ' + adr : '', bx + 48, 42, w - 60);
-    if (mission.stage && !mission.match) { ctx.font = 'bold 14px system-ui'; ctx.fillStyle = mission.time < 10 ? '#ff5a4a' : '#fff'; ctx.fillText(`⏱ ${Math.ceil(mission.time)} s${{ casse: '  ·  fragile', presse: '  ·  pressé', vivant: '  ·  vivant' }[mission.kind] || ''}`, bx + 48, 61);
+    if (mission.stage && !mission.match) { ctx.font = 'bold 14px system-ui'; ctx.fillStyle = mission.time < 10 ? '#ff5a4a' : '#fff'; ctx.fillText(`${mission.time > 1e6 ? '🌤 balade' : `⏱ ${Math.ceil(mission.time)} s`}${{ casse: '  ·  fragile', presse: '  ·  pressé', vivant: '  ·  vivant', gros: '  ·  encombrant' }[mission.kind] || ''}`, bx + 48, 61);
       if (mission.kind === 'renverse') { // jauge : ce qui reste dans le récipient
         const gx = bx + 150, l = Math.max(0, mission.lvl) / 100; ctx.fillStyle = '#333'; ctx.fillRect(gx, 56, 100, 10);
         ctx.fillStyle = l > 0.5 ? '#38d16a' : l > 0.25 ? '#ffd23a' : '#ff5a4a'; ctx.fillRect(gx, 56, 100 * l, 10);
@@ -600,11 +666,14 @@ function minimap(x, y, s, tg) {
   ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, s, s, 10); ctx.clip();
   ctx.fillStyle = BRUME; ctx.fillRect(x, y, s, s);
   const k = s / (2 * R);
-  ctx.drawImage(mapC, x + s / 2 - player.x * k, y + s / 2 - player.y * k, GW * k, GH * k);
+  { const a = Math.max(0, player.x - R), b = Math.max(0, player.y - R), c = Math.min(GW, player.x + R), d = Math.min(GH, player.y + R); // seulement le carré autour du joueur (avant : toute la carte réduite à chaque image, 13 ms)
+    if (c > a && d > b) ctx.drawImage(mapC, a, b, c - a, d - b, x + s / 2 + (a - player.x) * k, y + s / 2 + (b - player.y) * k, (c - a) * k, (d - b) * k); }
+  ctx.restore(); // pastilles hors découpe (à 110 m elles restent loin du bord) : sous un clip arrondi, Safari paie chaque drawImage (7 ms pour 64 pastilles)
   for (const p of places) {
     const bx = x + s / 2 + (p.x - player.x) * k, by = y + s / 2 + (p.y - player.y) * k;
-    if (Math.hypot(p.x - player.x, p.y - player.y) < 110) drawBlip(p, bx, by, 10);
+    if (Math.abs(p.x - player.x) < 110 && Math.abs(p.y - player.y) < 110 && Math.hypot(p.x - player.x, p.y - player.y) < 110) drawBlip(p, bx, by, 10);
   }
+  ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, s, s, 10); ctx.clip();
   if (tg && !hideTg()) {
     const tx = clamp(x + s / 2 + (tg.tx - player.x) * k, x + 6, x + s - 6), ty = clamp(y + s / 2 + (tg.ty - player.y) * k, y + 6, y + s - 6);
     ctx.fillStyle = mission.stage ? '#38d16a' : '#ffd23a'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
@@ -736,6 +805,9 @@ function drawTrains(x0, x1, y0, y1) {
 }
 // ---------- nuit : un quart du temps (cycle de 6 min), lampadaires, phares, vitrines ----------
 let dayT = 0, nuitFixe = null; // nuitFixe : jour ou nuit imposés (Soirée Léon), null = réglage du menu
+{ const h = new Date().getHours(); // réglage « Heure du jeu » du tableau de bord (ville.js)
+  if (RV.heure === 'jour') nuitFixe = false; else if (RV.heure === 'nuit') { nuitFixe = true; dayT = 300; }
+  else if (RV.heure === 'heure réelle') { nuitFixe = h >= 18 || h < 7; dayT = nuitFixe ? 300 : 0; } }
 const nightK = () => { const ph = (dayT % 360) / 360; return clamp(Math.min((ph - 0.7) / 0.05, (1 - ph) / 0.05), 0, 1); };
 const lamps = [];
 for (const r of carRoads) if (!r.ug) { let acc = 12, side = 1; for (let i = 1; i < r.p.length; i++) {
@@ -750,11 +822,12 @@ const cone = sprite(128, 64, g => { const r = g.createLinearGradient(0, 0, 128, 
 const nCv = document.createElement('canvas'), nx = nCv.getContext('2d');
 function night(cx, cy, x0, x1, y0, y1, P, H, vis) {
   const k = nightK(); if (!k) return;
-  if (nCv.width !== cv.width || nCv.height !== cv.height) { nCv.width = cv.width; nCv.height = cv.height; }
+  const f = dpr >= 1.5 ? 0.5 : 1, W = Math.ceil(cv.width * f), Hn = Math.ceil(cv.height * f); // écran retina : le voile de nuit à demi-résolution (doux de toute façon), 4 × moins de pixels
+  if (nCv.width !== W || nCv.height !== Hn) { nCv.width = W; nCv.height = Hn; }
   const m = ctx.getTransform(), inV = (x, y, e = 0) => x > x0 - e && x < x1 + e && y > y0 - e && y < y1 + e;
   nx.setTransform(1, 0, 0, 1, 0, 0); nx.globalCompositeOperation = 'source-over'; nx.clearRect(0, 0, nCv.width, nCv.height);
   nx.fillStyle = `rgba(6,10,32,${0.78 * k})`; nx.fillRect(0, 0, nCv.width, nCv.height);
-  nx.setTransform(m); nx.globalCompositeOperation = 'destination-out';
+  nx.setTransform(new DOMMatrix().scale(f).multiply(m)); nx.globalCompositeOperation = 'destination-out';
   const lights = [];
   for (const [x, y] of lamps) if (inV(x, y)) lights.push(() => nx.drawImage(glow, x - 7, y - 7, 14, 14));
   for (const p of places) if (inV(p.x, p.y)) lights.push(() => nx.drawImage(glow, p.tx - 4, p.ty - 4, 8, 8));
@@ -777,5 +850,5 @@ function night(cx, cy, x0, x1, y0, y1, P, H, vis) {
     nx.globalCompositeOperation = 'source-over'; nx.fillStyle = nx.strokeStyle = dark; f(); };
   refill(() => nx.fill('nonzero'));
   refill(() => { nx.lineWidth = 8; nx.lineCap = 'butt'; nx.stroke(railBridges); for (const b of railPonts) if (inV(b.x0, b.y0, 60)) nx.fill(b.path); }); // sous les ponts du train
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(nCv, 0, 0); ctx.setTransform(m);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(nCv, 0, 0, cv.width, cv.height); ctx.setTransform(m);
 }

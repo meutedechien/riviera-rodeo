@@ -3,6 +3,8 @@
 {
   const OR = '#e2b13c', OR_HAUT = '#f6cf5e', ARGENT = '#dfe4ea';
   TYPES.cadeau = { l: 4.6, w: 0.7, acc: 10, brake: 22, max: 24, drag: 0.4, turn: 3, grip: 8, cruise: 5, nom: 'le paquet cadeau', hud: 'Cadeau' };
+  TYPES.charrette = { l: 3.6, w: 0.8, acc: 6, brake: 18, max: 8, drag: 0.5, turn: 2.6, grip: 8, cruise: 4, nom: 'l\'Animambule', hud: 'Animambule' }; // charrette jaune de l'animation jeunesse, tirée par une personne
+  { const s = nearest(858, 2100, (x, y) => walkable(x, y) && !(cell(x, y) & ROAD), 15); if (s) vehicles.push(newVehicle('charrette', s[0], s[1], 0.4, '#f2c12e')); } // garée dans la cour derrière la rue du Conseil 6 (animation jeunesse) ; devant, la ruelle est sous les toits
   // [icône, nom, type, modèle de voiture]
   const CHOIX = [['🎁', 'Paquet cadeau', 'cadeau'], ['🚲', 'Vélo', 'bike'], ['📦', 'Vélo cargo', 'bike', 'cargo'], ['🚗', 'Berline', 'car', 'berline'], ['🏎', 'Sport', 'car', 'sport'], ['🌞', 'Cabriolet', 'car', 'cabrio'], ['🚙', 'Compacte', 'car', 'compacte'], ['🚕', 'Taxi', 'car', 'taxi'], ['🚐', 'Camionnette', 'van'], ['🚚', 'Camion', 'truck'], ['🚌', 'Bus', 'bus']];
   const P3 = (x, y, z) => { const H = Math.max(innerHeight / cam.z * 0.8, 80), k = H / (H - z); return [cam.x + (x - cam.x) * k, cam.y + (y - cam.y) * k]; }; // même perspective que les immeubles
@@ -163,7 +165,7 @@
     }
   }
   const update0 = update; update = dt => { update0(dt); fouleStep(dt); };
-  const engine0 = sound.engine; sound.engine = (on, ...r) => engine0.call(sound, on && player.inV?.type !== 'cadeau', ...r); // ça pédale
+  const engine0 = sound.engine; sound.engine = (on, ...r) => engine0.call(sound, on && !['cadeau', 'charrette'].includes(player.inV?.type), ...r); // ça pédale, ça tire
 
   // ---------- dessin ----------
   const drawCar0 = drawCar;
@@ -173,6 +175,20 @@
       drawPerson(0, 0, f.a, f.shirt, f.skin, false, f.step); ctx.fillStyle = f.bonnet; ctx.beginPath(); ctx.arc(0, 0, 0.15, 0, 7); ctx.fill();
       if (f.lampion && nightK()) { ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(Math.cos(f.a) * 0.5, Math.sin(f.a) * 0.5, 0.2, 0, 7); ctx.fill(); ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(Math.cos(f.a) * 0.5, Math.sin(f.a) * 0.5, 0.09, 0, 7); ctx.fill(); } // lampion la nuit
       ctx.restore(); }
+    if (v.type === 'charrette') { // Animambule : caisse jaune ouverte sur deux grandes roues, brancards, une personne devant qui tire
+      const c = Math.cos(v.a), s = Math.sin(v.a), W = (u, w) => [v.x + u * c - w * s, v.y + u * s + w * c], Z0 = 0.6, Z1 = 1.35, A = -1.8, B = 0.2, D = 0.75, J = '#ffd21f';
+      const poly = (pts, col) => { ctx.fillStyle = col; ctx.beginPath(); for (const [u, w, z] of pts) ctx.lineTo(...P3(...W(u, w), z)); ctx.closePath(); ctx.fill(); };
+      ctx.save(); ctx.translate(v.x, v.y); ctx.rotate(v.a);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.roundRect(A + 0.35, -D + 0.4, B - A, 2 * D, 0.15); ctx.fill();
+      ctx.fillStyle = '#1b1b1d'; for (const w of [-D - 0.08, D + 0.08]) ctx.fillRect(-1.3, w - 0.1, 1.1, 0.2); // deux grandes roues
+      ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 0.1; ctx.beginPath(); for (const w of [-0.4, 0.4]) { ctx.moveTo(B, w); ctx.lineTo(1.75, w); } ctx.moveTo(1.75, -0.45); ctx.lineTo(1.75, 0.45); ctx.stroke(); ctx.restore(); // brancards
+      poly([[A, -D, Z0], [B, -D, Z0], [B, D, Z0], [A, D, Z0]], shade(J, 0.85)); // fond de la caisse
+      for (const [p, q, gx, gy, face] of [[[A, -D], [B, -D], [0, -1]], [[B, -D], [B, D], [1, 0]], [[B, D], [A, D], [0, 1]], [[A, D], [A, -D], [-1, 0]]].map(([p, q, n]) => { // parois du fond d'abord, puis celles tournées vers la caméra
+        const gx = n[0] * c - n[1] * s, gy = n[0] * s + n[1] * c, e = W((p[0] + q[0]) / 2, (p[1] + q[1]) / 2); return [p, q, gx, gy, gx * (e[0] - cam.x) + gy * (e[1] - cam.y) < 0]; }).sort((a, b) => a[4] - b[4]))
+        poly([[...p, Z0 - 0.25], [...q, Z0 - 0.25], [...q, Z1], [...p, Z1]], shade(J, face ? 1 + 0.1 * (gx * -0.5 + gy * -0.8) : 0.9));
+      ctx.strokeStyle = shade(J, 0.5); ctx.lineWidth = 0.12; ctx.beginPath(); for (const [u, w] of [[A, -D], [B, -D], [B, D], [A, D]]) ctx.lineTo(...P3(...W(u, w), Z1)); ctx.closePath(); ctx.stroke(); // rebord
+      v.pas = (v.pas || 0) + Math.hypot(v.x - (v.px ?? v.x), v.y - (v.py ?? v.y)); v.px = v.x; v.py = v.y;
+      ctx.save(); ctx.translate(...W(1.9, 0)); ctx.scale(1.25, 1.25); drawPerson(0, 0, v.a, '#2f6fd2', '#d9a07a', false, v.pas); ctx.restore(); return; }
     if (v.type !== 'cadeau') return drawCar0(v);
     const c = Math.cos(v.a), s = Math.sin(v.a), W = (u, w) => [v.x + u * c - w * s, v.y + u * s + w * c], Z0 = 0.4, Z1 = 3.4, A = -2, B = 0.6, D = 0.85; // 1,7 m de large ; sa largeur de conduite est celle d'un vélo, pour se faufiler
     const poly = (pts, col) => { ctx.fillStyle = col; ctx.beginPath(); for (const [u, w, z] of pts) ctx.lineTo(...P3(...W(u, w), z)); ctx.closePath(); ctx.fill(); };

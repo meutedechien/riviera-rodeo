@@ -20,14 +20,18 @@ function newPed(x, y) {
   return { x, y, a: 0, side: Math.random() < 0.5 ? 1 : -1, lat: rnd(-0.6, 0.6), sp: rnd(1.1, 1.7), shirt: pick(SHIRTS), skin: pick(SKINS),
     down: 0, dodge: 0, dx: 0, dy: 0, spin: 0, say: '', sayT: 0, from: null, to: null };
 }
-for (let n = 0; n < 80; n++) { const p = newPed(0, 0); if (placePed(p, null, player)) peds.push(p); }
+for (let n = 0; n < (RV.pietons ?? 80); n++) { const p = newPed(0, 0); if (placePed(p, null, player)) peds.push(p); }
 // ---------- foules : des flâneur·euses qui restent dans une zone (vont, s'arrêtent, papotent) ----------
-function pointFoule(f) { for (let k = 0; k < 40; k++) { const a = rnd(0, 6.28), d = f.r * Math.sqrt(Math.random()), x = f.x + Math.cos(a) * d, y = f.y + Math.sin(a) * d; if (walkable(x, y) && !(cell(x, y) & ROAD)) return [x, y]; } return null; }
+function pointFoule(f) { for (let k = 0; k < 60; k++) { let x, y;
+  if (f.pts) { x = rnd(f.b[0], f.b[2]); y = rnd(f.b[1], f.b[3]); if (!dansZone(x, y, f.pts)) continue; }
+  else { const a = rnd(0, 6.28), d = f.r * Math.sqrt(Math.random()); x = f.x + Math.cos(a) * d; y = f.y + Math.sin(a) * d; }
+  if (walkable(x, y) && !(cell(x, y) & ROAD)) return [x, y]; } return null; }
 const FOULES = [];
 { const zone = (nom, x, y, r, n) => { const c = nearest(x, y, walkable, 80); if (c) FOULES.push({ nom, x: c[0], y: c[1], r, n }); };
-  zone('fourchette', 1016.6, 2293.1, 20, 16); // quai devant la Fourchette
-  if (M.marche) zone('marche', M.marche.reduce((s, q) => s + q[0], 0) / M.marche.length, M.marche.reduce((s, q) => s + q[1], 0) / M.marche.length, 38, 24);
-  for (const f of FOULES) for (let k = 0; k < f.n; k++) { const s = pointFoule(f); if (s) peds.push(Object.assign(newPed(s[0], s[1]), { flane: f, goal: s, pause: rnd(0, 6), sp0: rnd(0.6, 1.1) })); } }
+  if (zonesDe('foule').length) for (const z of zonesDe('foule')) { const b = boiteZone(z.pts); FOULES.push({ nom: z.nom, pts: z.pts, b, x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, n: z.n || 15 }); }
+  else { zone('fourchette', 1016.6, 2293.1, 20, 16); // quai devant la Fourchette
+    if (M.marche) zone('marche', M.marche.reduce((s, q) => s + q[0], 0) / M.marche.length, M.marche.reduce((s, q) => s + q[1], 0) / M.marche.length, 38, 24); }
+  for (const f of FOULES) for (let k = 0; k < Math.round(f.n * (RV.foules ?? 100) / 100); k++) { const s = pointFoule(f); if (s) peds.push(Object.assign(newPed(s[0], s[1]), { flane: f, goal: s, pause: rnd(0, 6), sp0: rnd(0.6, 1.1) })); } }
 { // devant Génio Délices (rue du Léman 3) : un gars qui dit salut à chaque passage
   const g = M.pois.find(p => /geniodelices/i.test(p.n));
   if (g) { g.n = 'Génio Délices'; // sur la rue, juste devant la porte : point de rue le plus proche, puis on recule vers la boutique
@@ -43,14 +47,15 @@ const FOULES = [];
     if (s) { const d = k != null ? 0 : Math.hypot(g.x - s[0], g.y - s[1]) || 1; for (let k = 0.5; k < Math.min(d, 4); k += 0.5) { const x = s[0] + (g.x - s[0]) / d * k, y = s[1] + (g.y - s[1]) / d * k; if (!walkable(x, y)) break; s = [x, y]; }
       peds.push(Object.assign(newPed(s[0], s[1]), { fixed: true, home: s, shirt: '#e2462f', a: Math.PI / 2, near: false })); } }
 }
-const say = (p, t, d = 2.2) => { p.say = t; p.sayT = d; };
+const PAS_ENFANT = /chasselas|déci|ballon\b|bière|\bvin\b|verre|cornishot|soif|tournée|ivre|bijouterie|vitrine|police|amende|faillite|chauffard|voleur|manif/i; // mode enfant : ces bulles se taisent
+const say = (p, t, d = 2.2) => { if (opts.enfant && PAS_ENFANT.test(t)) return; p.say = t; p.sayT = d; };
 // ponytail: actualité tapée à la main (recherche du 18/12/2026, RTS, Le Courrier, Radio Lac, agendas) ; à rafraîchir de temps en temps
 // Vibiscum (recherche du 18/12/2026) : festival en faillite en 2024 (RTS) ; association d'histoire, Annales n° 21 et expo du Musée historique (vibiscum.ch)
 const VIBISCUM = ['Tu te souviens du Vibiscum Festival ? Annulé, puis faillite…', '9000 billets du Vibiscum jamais remboursés…',
   'Des concerts sur la Place du Marché, c\'était le Vibiscum.', 'Les nouvelles Annales veveysannes sont sorties !',
   'Les Annales de cette année, c\'est sur les écoles de Vevey.', '« Bâtir pour instruire » au Musée historique, t\'y es allé ?',
   'Les Couvreu, des négociants veveysans du 18e, fascinant.'];
-const NEWS = [...VIBISCUM, 'Le 2e tour de la Municipalité, c\'est le 20 !', 'Trois candidates pour un siège, t\'as voté ?', 'Pas de marché de Noël sur la Place du Marché…',
+const NEWS = [...VIBISCUM, 'T\'as vu, Zonca est élue !', 'Pas de marché de Noël sur la Place du Marché…',
   'Ces travaux sur la Place du Marché…', 'On se fait une fondue au Village de Noël ?', 'Le Village de Noël est à Scanavin cette année.',
   '10 ans que la Fête des Vignerons est à l\'UNESCO !', 'Il caille au bord du lac !', 'T\'as vu la fourchette dans le lac ?',
   'Le service de la culture, quel feuilleton…', 'Vivement la prochaine Fête des Vignerons !', 'Il paraît qu\'il y a une patinoire ?',
@@ -61,6 +66,10 @@ const NEWS = [...VIBISCUM, 'Le 2e tour de la Municipalité, c\'est le 20 !', 'Tr
 const ACTU = (window.ACTU || []).map(a => a.p).filter(Boolean); // actu reformulée par outils/fetch_actu.py, sans source
 let newsBag = [];
 // infos du jour en direct (sans clé, CORS ouvert) : lac (Datalakes, Eawag/EPFL), météo et coucher du soleil (Open-Meteo), prochain bateau CGN
+// expressions vaudoises (proposition « Accent vaudois », 21/12) : mêlées aux bulles
+const VAUDOIS = ['Adieu ! Ça joue ?', 'Y a pas le feu au lac…', 'Ça joue ou bien ?', 'Tout de bon !', 'On se fait un petit ballon ?', 'Il fait cru, ce matin.',
+  'J\'ai pas le temps de niaiser.', 'T\'as vu, il roule comme un pied !', 'Septante-cinq balles, t\'imagines ?', 'Ça va pas la tête ou bien ?', 'Allez, à tantôt !', 'Il fait frisquet, hein ?'];
+NEWS.push(...VAUDOIS);
 const LIVE = [];
 (async () => {
   const get = u => fetch(u).then(r => r.json()).catch(() => null), hm = d => d.toTimeString().slice(0, 5).replace(':', 'h');
@@ -98,3 +107,21 @@ function terrasseStep(dt) {
   if (pres.length) say(pick(pres), pick(phrasesDe(pres[0].lieu)), 2.4);
 }
 const phrasesDe = lieu => lieu === 'bachi' ? [...SANTE, 'Vivement le concert !', 'Les coursiers d\'en face roulent trop vite.'] : [...SANTE, 'Y a un concert ce soir, non ?', 'Le bout du monde, c\'est pas si loin.'];
+
+// ---------- cygnes et canards au bord du lac (proposition « Cygnes, canards », 21/12) : nagent autour de leur coin, s'écartent du joueur ----------
+const eauLibre = (x, y) => x > 2 && y > 2 && x < GW - 2 && y < GH - 2 && (cell(x, y) & WATER) && !(cell(x, y) & PIER);
+const OISEAUX = [];
+{ let d = 0;
+  for (let i = 1; i < M.lake.length; i++) { const [x0, y0] = M.lake[i - 1], [x, y] = M.lake[i]; d += Math.hypot(x - x0, y - y0);
+    if (d < 110 || x < 0 || y < 0 || x > GW || y > GH) continue; d = 0;
+    const c = nearest(x, y, (u, v) => eauLibre(u, v) && eauLibre(u + 3, v) && eauLibre(u - 3, v) && eauLibre(u, v + 3) && eauLibre(u, v - 3), 25); if (!c) continue;
+    const cygne = Math.random() < 0.4;
+    for (let k = 0, n = cygne ? 2 : 3 + (Math.random() * 3 | 0); k < n; k++) OISEAUX.push({ cygne, hx: c[0], hy: c[1], x: c[0] + rnd(-3, 3), y: c[1] + rnd(-3, 3), a: rnd(0, 6.28), sp: 0, t: rnd(0, 5) }); } }
+function oiseauStep(o, dt) {
+  const dx = o.x - player.x, dy = o.y - player.y, d = Math.hypot(dx, dy);
+  if (d < 7) { o.a = Math.atan2(dy, dx); o.sp = 1.6; } // on s'écarte
+  else if ((o.t -= dt) < 0) { o.t = rnd(3, 9); const b = Math.hypot(o.x - o.hx, o.y - o.hy) > 8; o.a = b ? Math.atan2(o.hy - o.y, o.hx - o.x) : rnd(0, 6.28); o.sp = Math.random() < 0.3 ? 0 : rnd(0.2, 0.5); }
+  const nx = o.x + Math.cos(o.a) * o.sp * dt, ny = o.y + Math.sin(o.a) * o.sp * dt;
+  if (eauLibre(nx, ny)) { o.x = nx; o.y = ny; } else o.t = 0;
+  o.sp = Math.max(o.sp - dt * 0.4, d < 7 ? 1.6 : o.sp > 0.5 ? 0.5 : o.sp);
+}

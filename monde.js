@@ -4,13 +4,15 @@
 // Carte © contributeurs OpenStreetMap (ODbL) + Cartoriviera (bâtiments, étages, bus, arbres ; usage non commercial).
 // Icônes Maki (Mapbox, CC0). 1 unité = 1 mètre, y vers le sud.
 const M = window.MAP, GW = M.width, GH = M.height, PTS = M.pts;
+// réglages de la ville et zones du tableau de bord (ville.js, généré par outils/ville.py)
+const RV = (typeof VILLE !== 'undefined' && VILLE.reglages) || {}, zonesDe = t => (typeof VILLE !== 'undefined' ? VILLE.zones : []).filter(z => z.type === t);
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[(Math.random() * a.length) | 0];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 const xy = i => PTS[i];
 // options du menu, gardées d'une partie à l'autre
-const opts = Object.assign({ son: true, pas: true, bulles: true, difficile: false, zoomVitesse: true, relief: true, nuit: true, icones: true },
+const opts = Object.assign({ son: true, pas: true, bulles: true, difficile: false, zoomVitesse: true, relief: true, nuit: true, icones: true, nord: true, padDir: false }, // nord : le nord reste en haut (sinon la caméra tourne derrière le véhicule) ; padDir : le stick de la manette montre où aller (sinon il tourne le volant)
   JSON.parse(localStorage.getItem('rr-options') || '{}'));
 const saveOpts = () => localStorage.setItem('rr-options', JSON.stringify(opts));
 
@@ -72,11 +74,11 @@ const MARCHE = M.marche && (() => {
   const ang = Math.atan2(u[1], u[0]);
   const tache = (x, y, w, d, ang) => { const n = 13, c = Math.cos(ang), s = Math.sin(ang), k = R() * 6; // zone de travaux aux bords biscornus (fouilles, tranchées)
     return Array.from({ length: n }, (_, i) => { const t = i / n * 2 * Math.PI, r = 0.55 + 0.45 * Math.abs(Math.sin(t * 2.5 + k)) + (i % 4 === 1 ? 0.5 : 0) + R() * 0.15, a = Math.cos(t) * w * 0.75 * r, b = Math.sin(t) * d * 0.75 * r; return [x + a * c - b * s, y + a * s + b * c]; }); };
-  for (const [s, t, w, d, e] of [[U0 + 30, V0 + 18, 17, 12, 'pelle'], [(U0 + U1) / 2, V1 - 20, 14, 10, 'rouleau'], [U1 - 30, V0 + 25, 15, 10, 'camion']]) {
+  for (const [s, t, w, d, e] of [[U0 + 30, V0 + 20, 24, 17, 'pelle'], [(U0 + U1) / 2, V1 - 22, 20, 14, 'rouleau'], [U1 - 30, V0 + 27, 21, 14, 'camion']]) { // agrandis le 21/12 (« un peu plus de place »)
     const [x, y] = at(s, t); works.push(tache(x, y, w, d, ang)); engins.push({ x, y, a: ang, k: e }); }
   // vrais chantiers en ville (Police Riviera / Ville de Vevey, relevé du 21/12/2026) : une voie mangée par le chantier, jusqu'à la date de fin
   const [GW, GN, KX, KY] = M.geo, auj = new Date().toISOString().slice(0, 10);
-  for (const [lat, lon, rue, fin] of TRAVAUX) if (auj <= fin) {
+  for (const [lat, lon, rue, fin] of TRAVAUX) if (auj <= fin && RV.chantiers !== 'aucun') {
     const x = (lon - GW) * KX, y = (GN - lat) * KY; let best = 1e9, seg = null;
     for (const r of M.roads) if (r.car && !r.br && !r.tu && r.n === rue) for (let i = 1; i < r.p.length; i++) { const [ax, ay] = PTS[r.p[i - 1]], [bx, by] = PTS[r.p[i]], d = Math.hypot((ax + bx) / 2 - x, (ay + by) / 2 - y); if (d < best) { best = d; seg = [ax, ay, bx, by, r.w]; } }
     if (!seg) continue; const [ax, ay, bx, by, w] = seg, mx = (ax + bx) / 2, my = (ay + by) / 2, ra = Math.atan2(by - ay, bx - ax), ox = -Math.sin(ra) * w / 4, oy = Math.cos(ra) * w / 4;
@@ -131,8 +133,10 @@ const percees = [], tombes = []; // tombes : [x, y, angle] dans les cimetières,
   for (const p of CEM) { // rangées de tombes alignées sur le plus long côté du cimetière
     let a = 0, lm = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length], l = Math.hypot(r[0] - q[0], r[1] - q[1]); if (l > lm) { lm = l; a = Math.atan2(r[1] - q[1], r[0] - q[0]); } }
     const c = Math.cos(a), s = Math.sin(a), xs = p.map(q => q[0]), ys = p.map(q => q[1]), [mx, my] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2], R = Math.hypot(Math.max(...xs) - mx, Math.max(...ys) - my), H = rng(p.length * 131);
-    for (let u = -R; u < R; u += 1.6) for (let v = -R; v < R; v += 2.8) { const x = mx + u * c - v * s, y = my + u * s + v * c, libre = (dx, dy) => { const i = (y + dy | 0) * GW + (x + dx | 0); return !mf[i] && !mB[i] && !mr[i] && !mw[i]; };
-      if (H() < 0.8 && inPoly(x, y, p) && [[0, 0], [1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1]].every(([dx, dy]) => libre(dx, dy))) { tombes.push([x, y, a]); mb[(y | 0) * GW + (x | 0)] = 1; } } } // obstacle : on passe dans les allées
+    let iu = 0; for (let u = -R; u < R; u += 1.8, iu++) { let iv = 0; for (let v = -R; v < R; v += 2.8, iv++) { // carrés de 4 × 3 tombes séparés par des allées ; moins de tombes, quelques-unes de travers
+      if (iu % 5 === 4 || iv % 4 === 3) continue; // allées
+      const x = mx + u * c - v * s, y = my + u * s + v * c, libre = (dx, dy) => { const i = (y + dy | 0) * GW + (x + dx | 0); return !mf[i] && !mB[i] && !mr[i] && !mw[i]; }, h = H();
+      if (h < 0.55 && inPoly(x, y, p) && [[0, 0], [1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1]].every(([dx, dy]) => libre(dx, dy))) { tombes.push([x, y, a + (H() - 0.5) * 0.25 + (h < 0.04 ? (H() - 0.5) * 2.5 : 0)]); mb[(y | 0) * GW + (x | 0)] = 1; } } } } // obstacle : on passe dans les allées
   const mv = mask(x => { x.fill(path((M.water || []).map(w => w.p), true)); x.lineWidth = 7; x.stroke(path((M.streams || []).filter(r => r.w === 7).map(r => r.p), false)); });
   for (let i = 0; i < grid.length; i++) grid[i] = mb[i] * BUILD | mw[i] * WATER | mr[i] * ROAD | (mp[i] || mw[i] && mf[i]) * PIER | mu[i] * UG | ub[i] * UB | (mv[i] && !mr[i] && !mf[i]) * GUE; // un chemin au-dessus du lac est un pont ; la rivière sous un pont n'est pas un gué
 }
@@ -238,6 +242,17 @@ function paintCopet(g, foot) {
   g.restore();
   g.save(); g.translate(1120 + 452 / 5, 810 + 372 / 5); g.rotate(Math.atan2(-484, 338)); g.strokeStyle = 'rgba(244,242,234,0.7)'; g.fillStyle = blanc; g.lineWidth = 0.15; foot(26, 16); g.restore(); // petit terrain d'entraînement
 }
+// skatepark du quai de la Veveyse, relevé sur l'orthophoto SWISSIMAGE (0,1 m/px) : bowl au centre, funbox à l'ouest, courbe au nord
+const SKATE = { x: 207, y: 1951, r: 10 }, skP = (px, py) => [SKATE.x + (px - 363) * 0.103, SKATE.y + (py - 460) * 0.103]; // pixels de la photo → mètres
+function paintSkatepark(g) {
+  const poly = (pts, fill, stroke) => { g.beginPath(); pts.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...skP(...p))); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = 0.15; g.stroke(); } };
+  poly([[262, 405], [300, 398], [312, 465], [272, 487]], '#c8c6c0', '#8f8d87'); poly([[276, 420], [296, 416], [302, 456], [282, 468]], '#dcdad4'); // funbox : plan incliné et plateau
+  g.lineCap = 'round'; g.strokeStyle = '#6f6d69'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(...skP(345, 380)); g.quadraticCurveTo(...skP(412, 368), ...skP(410, 428)); g.stroke(); // courbe (quarter)
+  g.strokeStyle = '#d9d7d1'; g.lineWidth = 0.25; g.stroke(); // coping
+  const [bx, by] = skP(355, 468), gr = g.createRadialGradient(bx, by, 0.5, bx, by, 3.6); gr.addColorStop(0, '#6c6b67'); gr.addColorStop(0.75, '#8b8a86'); gr.addColorStop(1, '#b9b7b1');
+  g.save(); g.translate(bx, by); g.rotate(-0.25); g.beginPath(); g.roundRect(-3, -3.6, 6, 7.2, 2.6); g.restore(); g.fillStyle = gr; g.fill(); g.strokeStyle = '#e8e6e0'; g.lineWidth = 0.3; g.stroke(); // bowl et son coping
+  g.strokeStyle = '#3a3a3c'; g.lineWidth = 0.12; g.beginPath(); g.moveTo(...skP(372, 402)); g.lineTo(...skP(386, 418)); g.stroke(); // rail
+}
 function paintTerrains(g) {
   for (const t of terrains) {
     const { L, W, s } = t, l = L / 2, w = W / 2, dur = /asphalt|concrete/.test(t.f), rect = (x, y, a, b) => g.strokeRect(x, y, a, b), seg = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }, arc = (x, y, r, a, b) => { g.beginPath(); g.arc(x, y, r, a, b); g.stroke(); };
@@ -249,6 +264,7 @@ function paintTerrains(g) {
     if (/athletics/.test(s)) { paintCopet(g, foot); continue; }
     g.fillStyle = /tennis/.test(s) ? '#b8693f' : /beachvolley/.test(s) ? '#e3d09c' : /boules/.test(s) ? '#c9b891' : /skate/.test(s) ? '#a9a8a4' : /chess/.test(s) ? '#d9d2c2'
       : dur ? '#7f8b91' : /basket|handball|multi/.test(s) ? (/grass/.test(t.f) ? '#5f9b4b' : '#4f7f8f') : '#5a9a48'; g.fill(t.path);
+    if (/skate/.test(s)) { paintSkatepark(g); continue; }
     g.save(); g.translate(t.x, t.y); g.rotate(t.an); g.strokeStyle = g.fillStyle = '#f4f2ea'; g.lineWidth = 0.18; g.lineCap = 'butt'; g.lineJoin = 'miter';
     if (/soccer/.test(s)) { for (let i = 0; i < 10 && !dur; i += 2) { g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(-l + i * L / 10, -w, L / 10, W); } g.fillStyle = '#f4f2ea'; const m = Math.min(1.5, W * 0.04); foot(l - m - 1, w - m); }
     else if (/tennis/.test(s)) { const k = Math.min(1, (L - 1) / 23.77, (W - 1) / 10.97), a = 11.885 * k, b = 5.485 * k, c = 4.115 * k, e = 6.4 * k; g.lineWidth = 0.12;
@@ -504,8 +520,16 @@ function lanePoint(a, b, off) {
   return [bx - (by - ay) / l * off, by + (bx - ax) / l * off];
 }
 
-// ---------- terrasses de café : tables relevées sur la carte (zone piétonne au nord du Bachibouzouk, trottoir du Bout du Monde), obstacles ----------
-const TERRASSES = [['bachi', [[443, 1938.3], [446.2, 1939.2], [445.6, 1935.6], [449, 1936.6], [448.4, 1933], [451.8, 1933.8]]],
+// ---------- zones dessinées dans le tableau de bord (ville.js) ----------
+const dansZone = (x, y, p) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c; };
+const boiteZone = p => [Math.min(...p.map(q => q[0])), Math.min(...p.map(q => q[1])), Math.max(...p.map(q => q[0])), Math.max(...p.map(q => q[1]))];
+function tablesDe(z) { // tables en quinconce tous les 3,3 m dans la zone, sur le sol praticable hors chaussée (8 au plus)
+  const [x0, y0, x1, y1] = boiteZone(z.pts), t = [];
+  for (let y = y0 + 1.6, r = 0; y < y1; y += 3.3, r++) for (let x = x0 + 1.6 + (r % 2) * 1.6; x < x1; x += 3.3) if (dansZone(x, y, z.pts) && walkable(x, y) && !(cell(x, y) & ROAD)) t.push([x, y]);
+  return t.slice(0, 8);
+}
+// ---------- terrasses de café : zones « terrasse » du tableau de bord, sinon tables relevées à la main (Bachibouzouk, Bout du Monde), obstacles ----------
+const TERRASSES = zonesDe('terrasse').length ? zonesDe('terrasse').flatMap(z => tablesDe(z).map(([x, y]) => ({ lieu: /bachi/i.test(z.nom) ? 'bachi' : 'monde', x, y }))) : [['bachi', [[443, 1938.3], [446.2, 1939.2], [445.6, 1935.6], [449, 1936.6], [448.4, 1933], [451.8, 1933.8]]],
   ['monde', [[1355.9, 2242.8], [1359, 2244], [1362.1, 2245.2], [1348.2, 2240.8], [1345, 2239.5], [1357.4, 2245.3]]]]
   .flatMap(([lieu, l]) => l.filter(([x, y]) => walkable(x, y) && !(cell(x, y) & ROAD)).map(([x, y]) => ({ lieu, x, y })));
 for (const { x, y } of TERRASSES) for (const [dx, dy] of [[0, 0], [0.45, 0], [-0.45, 0], [0, 0.45], [0, -0.45]]) grid[(y + dy | 0) * GW + (x + dx | 0)] |= BUILD;

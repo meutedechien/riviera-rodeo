@@ -27,6 +27,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyH' || e.code === 'Escape' && !showMap) { showHelp = true; return; }
   if (e.code === 'KeyK') sortirSkate();
   if (e.code === 'KeyN') menuAct('son');
+  if (e.code === 'KeyR') auFeu();
   if (e.code === 'KeyP') paused = !paused;
   if (e.code === 'Escape') showMap = false;
   if (e.code === 'KeyQ' && player.inV && player.inV.type !== 'boat') honk();
@@ -64,7 +65,7 @@ if (TOUCH) {
     #tc[data-ex="1"] .j,#tc[data-ex="1"] .jeu,#tc:not([data-ex="1"]) .exb{display:none}
   </style><div class="j"><div class="k"></div></div>
   <div class="bs"><button class="jeu" data-k="KeyE"><b>🚪</b>Monter</button><button class="jeu" data-k="Space" data-h><b>✋</b>Frein</button>
-  <button class="jeu" data-k="KeyQ"><b>📯</b>Klaxon</button><button class="jeu" data-k="KeyM"><b>🗺</b>Carte</button><button class="jeu" data-k="KeyI"><b>💡</b>Indice</button>
+  <button class="jeu" data-k="KeyQ"><b>📯</b>Klaxon</button><button class="jeu" data-k="KeyM"><b>🗺</b>Carte</button><button class="jeu" data-k="KeyI"><b>💡</b>Indice</button><button class="jeu" data-k="KeyR"><b>🔥</b>Au feu</button>
   <button class="exb" data-k="Enter"><b>📍</b>Aller ici</button><button class="exb" data-k="KeyC"><b>↩</b>Retour</button></div>
   <button class="menu" data-k="KeyH">☰</button>`;
   tc.id = 'tc'; setTimeout(hintBtn);
@@ -86,18 +87,19 @@ if (TOUCH) {
 }
 
 // ---------- manette (PS4 et autres, disposition standard) : chaque bouton devient une touche du clavier ----------
-let padStick = false; const padOn = {};
+let padStick = false, padVus = ''; const padOn = {}; // padVus : boutons appuyés, affichés dans Réglages > commandes
 (function manette() {
   requestAnimationFrame(manette);
   const g = [...(navigator.getGamepads?.() || [])].find(Boolean); if (!g) return;
   const b = i => (g.buttons[i]?.value || 0) > 0.3, ax = i => Math.abs(g.axes[i] || 0) > 0.2 ? g.axes[i] : 0, sx = ax(0), sy = ax(1), menu = showHelp || paused || showMap;
-  const etat = { // △ monter · ✕ frein (menu : valider) · ○ klaxon (menu : retour) · ▢ courir · R2/L2 gaz et frein · L1 indice · R1 planche · Options menu · Share carte · pavé explorer
-    KeyE: b(3), Space: b(0) && !menu && !ex.on, Enter: b(0) && (menu || ex.on), KeyQ: b(1) && !menu, Escape: b(1) && menu, ShiftLeft: b(2), KeyW: b(7), KeyS: b(6), KeyI: b(4), KeyK: b(5),
-    KeyH: b(9), KeyM: b(8), KeyC: b(17), KeyP: b(16),
+  const etat = { // façon GTA : R2/L2 gaz et frein (marche arrière) · R1 ou ✕ frein à main · △ monter · ○ au feu (camion) · R3 klaxon · L3 ou ✕ (à pied) courir · ▢ planche · L1 indice · pavé carte · Share explorer · Options menu · PS pause
+    KeyE: b(3), Space: (b(0) || b(5)) && !menu && !ex.on, Enter: b(0) && (menu || ex.on), KeyQ: b(11) && !menu, Escape: b(1) && menu, ShiftLeft: b(10) || b(0) && !player.inV, KeyW: b(7), KeyS: b(6), KeyI: b(4), KeyK: b(2),
+    KeyH: b(9), KeyR: b(1) && !menu, KeyM: b(17), KeyC: b(8), KeyP: b(16),
     ArrowUp: b(12) || (menu || ex.on) && sy < -0.5, ArrowDown: b(13) || (menu || ex.on) && sy > 0.5,
-    ArrowLeft: b(14) || (player.inV || ex.on) && sx < -0.25, ArrowRight: b(15) || (player.inV || ex.on) && sx > 0.25 };
+    ArrowLeft: b(14) || (player.inV && !opts.padDir || ex.on) && sx < -0.25, ArrowRight: b(15) || (player.inV && !opts.padDir || ex.on) && sx > 0.25 };
+  padVus = g.buttons.map((x, i) => x.value > 0.3 ? i : -1).filter(i => i >= 0).join(' ');
   for (const k in etat) if (!!padOn[k] !== etat[k]) { padOn[k] = etat[k]; key(k, etat[k]); }
-  const pied = !player.inV && !ex.on && !menu && Math.hypot(sx, sy) > 0.25; // à pied : déplacement analogique, comme le joystick tactile
+  const pied = (!player.inV || opts.padDir && player.inV.type !== 'boat') && !ex.on && !menu && Math.hypot(sx, sy) > 0.25; // à pied (ou option « le stick montre où aller ») : comme le joystick tactile
   if (pied) { stick = { x: sx, y: sy, m: Math.min(1, Math.hypot(sx, sy)) }; padStick = true; } else if (padStick) { stick = null; padStick = false; }
 })();
 
@@ -135,8 +137,9 @@ function toggleVehicle() {
   if (best.ai) { // on emprunte une voiture qui roule : le conducteur descend
     const c = Math.cos(best.a), s = Math.sin(best.a), q = newPed(best.x - s * 2.2, best.y + c * 2.2);
     if (walkable(q.x, q.y)) {
-      q.from = q.to = null; q.dx = -s * 5; q.dy = c * 5; q.down = 1.8; q.spin = 7; // éjecté, il roule par terre
-      say(q, pick(['Hé ! Ma voiture !', 'Au voleur !', 'Non mais ça va pas ?!', 'Je vais le dire à la commune !']));
+      if (opts.enfant) { q.from = q.to = null; say(q, pick(['Tiens, je te la prête !', 'Prends-en soin !', 'Bonne route !'])); } // mode enfant : on la prête gentiment
+      else { q.from = q.to = null; q.dx = -s * 5; q.dy = c * 5; q.down = 1.8; q.spin = 7; // éjecté, il roule par terre
+      say(q, pick(['Hé ! Ma voiture !', 'Au voleur !', 'Non mais ça va pas ?!', 'Je vais le dire à la commune !'])); }
       peds.push(q);
     }
     best.ai = null;
