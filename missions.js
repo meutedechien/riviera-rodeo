@@ -100,6 +100,7 @@ function reperes(p) {
 }
 const ecart = l => Math.min(...(l.spots || [[l.tx, l.ty]]).map(s => Math.hypot(s[0] - player.x, s[1] - player.y))); // distance du joueur à l'entrée la plus proche
 const places = M.pois.map(p => {
+  if (!dansVevey(p.x, p.y)) return null; // on reste à Vevey : rien à La Tour-de-Peilz, Corsier ni Corseaux
   const pts = reperes(p); if (!pts) return null;
   if (/</.test(p.a || '')) p = { ...p, a: '' }; // adresse polluée par du HTML dans la source
   return { ...p, ...pts, cargo: cargoFor(p) };
@@ -111,7 +112,7 @@ let mission = null, money = 0, deliveries = 0, missionWait = 1.5;
 // Mission = livraison en deux temps (stage 0 : aller chercher, stage 1 : livrer) ; les sous-classes ne changent que ce qui diffère
 class Mission {
   constructor(f) { Object.assign(this, { kind: '', lvl: 100, stage: 0, time: 0 }, f); }
-  get app() { return 'Vélocité'; } // expéditeur des notifications
+  get app() { return 'Véloticé'; } // expéditeur des notifications
   cible() { return this.stage ? this.to : this.from; }
   texteTemps() { return `Trop tard ! « ${this.to.n} » ne veut plus ${this.item}.`; }
   contrainte(dt) { return false; } // true si la contrainte a fait échouer la course
@@ -147,10 +148,13 @@ class Mission {
   echec(texte) { banner(texte, this.app); sound.fail(); mission = null; missionWait = 3.5; }
 }
 const porteur = v => !!v && (v.type === 'van' || v.type === 'truck' || v.type === 'bike' && (v.m === 'cargo' || v.motif === 'remorque'));
+const PAS_MANGER = /^(le chat|un client|une tour de tasses|36 verres|un aquarium|un fût de bière vide|la guirlande|un plateau du room)|contrebasse|ampli|bâche|banderole/i; // vient d'un resto ou d'une épicerie, mais ne se mange pas
 class Livraison extends Mission { // colis chez un commerce ; contraintes selon kind : casse (simulation.js), presse (chrono), vivant (cris), renverse, gros (porteur obligatoire)
   pret() { if (this.kind !== 'gros' || porteur(player.inV)) return true;
     if (!this.warned || this.warned !== this.stage + 1) { this.warned = this.stage + 1; banner(`${this.item[0].toUpperCase() + this.item.slice(1)}, c'est trop gros : il faut un vélo cargo, une remorque (garage vélo) ou une camionnette.`, this.app); } return false; }
-  get app() { return /restaurant|fast_food|cafe|^(bar|pub)$|bakery|pastry|ice_cream|chocolate|confectionery/.test(this.from.k || '') ? 'Hubert Mange' : 'Ding Dông'; } // nourriture ou autre
+  get app() { // plats préparés : Hubert Mange ; produits frais et épicerie : Ding Dông ; objets et le reste : Véloticé
+    const k = this.from.k || ''; if (PAS_MANGER.test(this.item)) return 'Véloticé';
+    return /restaurant|fast_food|cafe|^(bar|pub)$|bakery|pastry|ice_cream|chocolate|confectionery/.test(k) ? 'Hubert Mange' : /supermarket|convenience|butcher|deli|cheese|greengrocer|tea|coffee|wine|alcohol|beverages|farm|marketplace|social_facility/.test(k) ? 'Ding Dông' : 'Véloticé'; }
   contrainte(dt) { return this.kind === 'renverse' && this.renverse(dt); }
   renverse(dt) { // ça déborde dans les virages et les coups de frein
     const v = player.inV, ax = v ? (v.vx - (this.pvx ?? v.vx)) / dt : 0, ay = v ? (v.vy - (this.pvy ?? v.vy)) / dt : 0;
@@ -202,8 +206,8 @@ function newIncendie() {
   mission = new Incendie({ from: to, to, stage: 1, eau: 0, dist, item: 'feu', kind: '', time: Math.round((30 + dist / 6) * (hard ? 1.6 : 1)), txt: ['', `Incendie chez « ${to.n} » : fonce avec le camion !`] });
   banner(`🔥 Au feu ! Ça brûle chez « ${to.n} », ${to.a}.`, 'SDIS Riviera'); sound.fail();
 }
-class Pause extends Mission { // pause au bureau Vélocité : +15 CHF en arrivant
-  step(dt) { if (Math.hypot(this.from.tx - player.x, this.from.ty - player.y) < 7) { money += 15; banner('☕ Pause au bureau : un café, les potins des collègues et +15 CHF de prime. On repart !', 'Vélocité'); sound.win(); mission = null; missionWait = 6; } }
+class Pause extends Mission { // pause au bureau Véloticé : +15 CHF en arrivant
+  step(dt) { if (Math.hypot(this.from.tx - player.x, this.from.ty - player.y) < 7) { money += 15; banner('☕ Pause au bureau : un café, les potins des collègues et +15 CHF de prime. On repart !', 'Véloticé'); sound.win(); mission = null; missionWait = 6; } }
 }
 class DefiPong extends Mission { // défi à une table (pas de chrono) puis match : tout est dans les fonctions pong* plus bas
   step(dt) { if (this.match) pongStep(dt); } // sans match : il démarre quand on arrive à la table (pongNear)
@@ -212,26 +216,26 @@ class DefiPong extends Mission { // défi à une table (pas de chrono) puis matc
 // [appli, phrase, types de lieux (ou points), réplique d'arrivée]
 const ENVIES = [
   ['Taxi Charlot', 'Trouve une station-service : la jauge clignote, et l\'employeur aussi', /^fuel$/, 'Plein fait. Le prix du litre, par contre, ne l\'est pas.'],
-  ['Vélocité', 'Va chez un coiffeur : ta coupe fait peur aux pigeons', /hairdresser/, 'Voilà. Les pigeons reviennent, les compliments aussi.'],
+  ['Véloticé', 'Va chez un coiffeur : ta coupe fait peur aux pigeons', /hairdresser/, 'Voilà. Les pigeons reviennent, les compliments aussi.'],
   ['Hubert Mange', 'Ramène-toi dans une boulangerie, ça sent le pain jusque dans le casque', /bakery|pastry/, 'Un croissant « pour goûter ». Puis trois.'],
-  ['Vélocité', 'Trouve une pharmacie : le patron a encore éternué sur le planning', /pharmacy|chemist/, 'Mouchoirs, sirop, et une leçon sur le coude.'],
-  ['Vélocité', 'File chez un·e dentiste : ce caramel n\'était pas un caramel', /dentist/, 'Ouvrez grand ! C\'était un bouton de veste.'],
-  ['Ding Dông', 'Trouve un·e fleuriste : on a oublié l\'anniversaire de quelqu\'un (mais de qui ?)', /florist/, 'Bouquet « pardon », taille XL. Bon choix.'],
-  ['Vélocité', 'Passe chez un opticien : tu as salué un horodateur ce matin', /optician/, 'Ah, donc les arbres ont des feuilles !'],
-  ['Vélocité', 'Va dans une banque : demander si 12.40 CHF, c\'est un portefeuille d\'investissement', /^bank$/, 'Le conseiller a ri. Puis pleuré.'],
+  ['Véloticé', 'Trouve une pharmacie : le patron a encore éternué sur le planning', /pharmacy|chemist/, 'Mouchoirs, sirop, et une leçon sur le coude.'],
+  ['Véloticé', 'File chez un·e dentiste : ce caramel n\'était pas un caramel', /dentist/, 'Ouvrez grand ! C\'était un bouton de veste.'],
+  ['Véloticé', 'Trouve un·e fleuriste : on a oublié l\'anniversaire de quelqu\'un (mais de qui ?)', /florist/, 'Bouquet « pardon », taille XL. Bon choix.'],
+  ['Véloticé', 'Passe chez un opticien : tu as salué un horodateur ce matin', /optician/, 'Ah, donc les arbres ont des feuilles !'],
+  ['Véloticé', 'Va dans une banque : demander si 12.40 CHF, c\'est un portefeuille d\'investissement', /^bank$/, 'Le conseiller a ri. Puis pleuré.'],
   ['Hubert Mange', 'Trouve une glace, peu importe la saison, peu importe la dignité', /ice_cream/, 'Deux boules en décembre. Respect.'],
-  ['Vélocité', 'Entre dans une bibliothèque ou une librairie : le GPS dit « lisez »', /library|books/, 'Chuuut. Mission accomplie (à voix basse).'],
-  ['Vélocité', 'Cherche un musée : il faut occuper belle-maman jusqu\'à 17 h', () => places.filter(p => p.k === 'museum' || /^Musée/.test(p.n)), 'Elle adore. Tu as gagné deux heures.'],
-  ['Vélocité', 'Trouve un cinéma : tu as promis « juste la bande-annonce »', /cinema/, 'Trois heures plus tard…'],
-  ['Vélocité', 'Va confesser ton dernier excès de vitesse dans une église', /place_of_worship/, 'Trois Ave et un clignotant.'],
-  ['Ding Dông', 'Déniche un magasin de vélos : la chaîne chante du Wagner', /bicycle/, 'Une goutte d\'huile. Wagner s\'est tu.'],
-  ['Ding Dông', 'Trouve un magasin de chaussures : la gauche a démissionné', /shoes/, 'La droite est soulagée.'],
+  ['Véloticé', 'Entre dans une bibliothèque ou une librairie : le GPS dit « lisez »', /library|books/, 'Chuuut. Mission accomplie (à voix basse).'],
+  ['Véloticé', 'Cherche un musée : il faut occuper belle-maman jusqu\'à 17 h', () => places.filter(p => p.k === 'museum' || /^Musée/.test(p.n)), 'Elle adore. Tu as gagné deux heures.'],
+  ['Véloticé', 'Trouve un cinéma : tu as promis « juste la bande-annonce »', /cinema/, 'Trois heures plus tard…'],
+  ['Véloticé', 'Va confesser ton dernier excès de vitesse dans une église', /place_of_worship/, 'Trois Ave et un clignotant.'],
+  ['Véloticé', 'Déniche un magasin de vélos : la chaîne chante du Wagner', /bicycle/, 'Une goutte d\'huile. Wagner s\'est tu.'],
+  ['Véloticé', 'Trouve un magasin de chaussures : la gauche a démissionné', /shoes/, 'La droite est soulagée.'],
   ['Hubert Mange', 'Trouve un kebab, un burger, n\'importe quoi de rapide : le client pleure au téléphone', /fast_food/, 'Sauce blanche. Il a arrêté de pleurer.'],
-  ['Ding Dông', 'Va chez le vétérinaire ou l\'animalerie : le poisson rouge a l\'air pensif', /veterinary|shop:pet/, 'Diagnostic : c\'est un poisson.'],
-  ['Vélocité', 'Poste cette carte postale de l\'été dernier', /post_office/, 'Elle arrivera pour l\'été prochain.'],
-  ['Vélocité', 'Va prendre l\'air au bord du lac, tu parles aux rétroviseurs', () => lakePts(), 'Ahhh. Le rétroviseur attendra.', 'le lac'],
-  ['Vélocité', 'Remplis ta gourde à une fontaine : le budget boissons a été « optimisé »', () => (M.fountains || []).map(([x, y]) => ({ x, y })), 'Eau fraîche, zéro note de frais.', 'une fontaine'],
-  ['Vélocité', 'Trouve un court de tennis : on a perdu une balle en 2019', () => (M.areas || []).filter(a => /^tennis$/.test(a.s || '')).map(a => ({ x: a.p.reduce((s, q) => s + q[0], 0) / a.p.length, y: a.p.reduce((s, q) => s + q[1], 0) / a.p.length, R: 24 })), 'La balle est là. Elle a pris du ventre.', 'un court de tennis'],
+  ['Véloticé', 'Va chez le vétérinaire ou l\'animalerie : le poisson rouge a l\'air pensif', /veterinary|shop:pet/, 'Diagnostic : c\'est un poisson.'],
+  ['Véloticé', 'Poste cette carte postale de l\'été dernier', /post_office/, 'Elle arrivera pour l\'été prochain.'],
+  ['Véloticé', 'Va prendre l\'air au bord du lac, tu parles aux rétroviseurs', () => lakePts(), 'Ahhh. Le rétroviseur attendra.', 'le lac'],
+  ['Véloticé', 'Remplis ta gourde à une fontaine : le budget boissons a été « optimisé »', () => (M.fountains || []).map(([x, y]) => ({ x, y })), 'Eau fraîche, zéro note de frais.', 'une fontaine'],
+  ['Véloticé', 'Trouve un court de tennis : on a perdu une balle en 2019', () => (M.areas || []).filter(a => /^tennis$/.test(a.s || '')).map(a => ({ x: a.p.reduce((s, q) => s + q[0], 0) / a.p.length, y: a.p.reduce((s, q) => s + q[1], 0) / a.p.length, R: 24 })), 'La balle est là. Elle a pris du ventre.', 'un court de tennis'],
 ];
 const lakePts = () => (M.lake || []).slice(0, -2).filter((_, i) => i % 4 === 0).map(([x, y]) => ({ x, y }));
 class Envie extends Mission { // pas de cible affichée : le joueur choisit l'endroit
@@ -252,7 +256,7 @@ let envieVue = [];
 function newEnvie(i) {
   const tous = ENVIES.map((e, k) => k).filter(k => !envieVue.includes(k));
   for (let n = 0; n < 12; n++) { const k = i ?? pick(tous), [appli, txt, quoi, fin, nom] = ENVIES[k];
-    const lieux = quoi instanceof RegExp ? places.filter(p => quoi.test(p.k)) : quoi().map(p => { if (p.spots) return p; const s = nearest(p.x, p.y, ouvert, 25); return s && { ...p, tx: s[0], ty: s[1], n: '', a: nom, icon: 'marker', col: '#e85aa8' }; }).filter(Boolean);
+    const lieux = quoi instanceof RegExp ? places.filter(p => quoi.test(p.k)) : quoi().filter(p => dansVevey(p.x, p.y)).map(p => { if (p.spots) return p; const s = nearest(p.x, p.y, ouvert, 25); return s && { ...p, tx: s[0], ty: s[1], n: '', a: nom, icon: 'marker', col: '#e85aa8' }; }).filter(Boolean);
     const m = lieux.length && new Envie({ kind: 'envie', envie: true, appli, lieux, item: '', fin, txt: [txt, txt] }); if (!m) { if (i != null) return false; continue; }
     m.from = m.to = m.proche(); if (i == null && (m.d < 40 || m.d > 900)) continue; // déjà devant, ou vraiment trop loin
     envieVue.push(k); if (envieVue.length > 10) envieVue.shift();
@@ -286,7 +290,7 @@ function newTaxi() {
   return true;
 }
 // ---------- ping-pong : tables de pingpongmap.net + OSM ; défis (mini-jeu à la touche Espace) et raquettes à livrer ----------
-const tables = (M.pingpong || []).map(([x, y, n], i) => ({ x, y, tx: x, ty: y, n: 'la table de ping-pong', nb: n, rot: (i * 2.399) % Math.PI, icon: 'ping-pong', col: '#1f8a5b' }));
+const tables = (M.pingpong || []).filter(([x, y]) => dansVevey(x, y)).map(([x, y, n], i) => ({ x, y, tx: x, ty: y, n: 'la table de ping-pong', nb: n, rot: (i * 2.399) % Math.PI, icon: 'ping-pong', col: '#1f8a5b' }));
 // indication pour la trouver sans flèche : repère proche (parc, école, église…), eau, rue la plus proche
 const REPERE = /^(park|garden|playground|school|kindergarten|sports_centre|sports_hall|pitch|place_of_worship|library|museum|marketplace)$/;
 for (const tb of tables) {
@@ -331,6 +335,7 @@ function pongStep(dt) { // balle : b va de 0 (ton côté) à 1 (l'adversaire)
   player.x = tb.x - ax * 1.95; player.y = tb.y - ay * 1.95; player.a = tb.rot; mission.op.a = tb.rot + Math.PI;
   if (m.wait > 0) { m.wait -= dt; return; }
   m.b += m.dir * m.sp * dt;
+  if (m.net && m.dir > 0 && m.b >= 1) { m.b = 1; if ((m.att = (m.att || 0) + dt) > 6) pongEnd('', `${m.nom} ne répond plus.`); return; } // en ligne : l'autre frappe chez soi, on attend son message (jeux.js)
   if (m.dir > 0 && m.b >= 1) { // l'adversaire renvoie (de moins en moins bien quand ça va vite)
     if (Math.random() < 0.97 - (m.sp - 0.8) * 0.22) { pongVise(m); m.dir = -1; m.b = 1; m.tapOp = 1; m.sp = Math.min(2.2, m.sp * 1.04); sound.pong(); if (Math.random() < 0.3) say(mission.op, pick(['Ping !', 'Hop !', 'Tiens !'])); }
     else pongPoint(1);
@@ -343,14 +348,15 @@ function pongHit() {
   const m = mission.match; if (m.wait > 0 || m.dir > 0) return;
   if (m.b > 0.25) return pongPoint(0, 'Trop tôt !');
   pongVise(m); m.tap = 1;
-  m.dir = 1; m.sp = Math.min(2.2, m.sp * (m.b < 0.1 ? 1.25 : 1.06)); sound.pong(); if (m.b < 0.1) say(mission.op, 'Smash !?', 1);
+  m.dir = 1; m.sp = Math.min(2.2, m.sp * (m.b < 0.1 ? 1.25 : 1.06)); m.att = 0; if (m.net) jeuEnvoi('coup', [MOI, m.net, m.y0 * 1000, m.sp * 10, m.y1 * 100, m.b * 100]); sound.pong(); if (m.b < 0.1) say(mission.op, 'Smash !?', 1);
 }
 function pongPoint(me, why) {
-  const m = mission.match; me ? m.me++ : m.op++; Object.assign(m, { b: 0.5, dir: Math.random() < 0.5 ? 1 : -1, sp: 0.7, wait: 1.1, y0: 0, y1: rnd(-0.5, 0.5) });
+  const m = mission.match; if (m.net && !me) jeuEnvoi('point', [MOI, m.net]); me ? m.me++ : m.op++; Object.assign(m, { b: 0.5, dir: Math.random() < 0.5 ? 1 : -1, sp: 0.7, wait: 1.1, y0: 0, y1: rnd(-0.5, 0.5) });
+  if (m.net) { m.dir = me ? 1 : -1; m.y1 = 0.25 * m.dir; if (why) banner(why, 'Ping-pong'); } // même service des deux côtés : la balle part vers qui vient de perdre le point
   if (why) say(mission.op, why, 1.2);
   if (m.me < 3 && m.op < 3) return;
   const win = m.me === 3, gain = win ? 80 + 10 * (3 - m.op) : 0; money += gain; if (win) deliveries++;
-  const op = mission.op, cadeau = win && !opts.skate;
+  const op = mission.op, cadeau = win && !opts.skate && !m.net;
   pongEnd(win ? 'Bien joué, revanche un jour !' : 'Hé hé, entraîne-toi !', win ? `Gagné ${m.me}–${m.op} ! +${gain} CHF` : `Perdu ${m.me}–${m.op}. Pas de sous, mais l'honneur est sauf.`);
   if (cadeau) { // première victoire : l'adversaire offre sa planche, gardée d'une partie à l'autre
     opts.skate = true; saveOpts(); poserSkate(); say(op, 'Tiens, prends ma planche à roulettes !', 5);
@@ -369,13 +375,12 @@ function addrTarget(from, dmin = 150, dmax = 650) {
 }
 const geoXY = (lat, lon) => { const [W, N, KX, KY] = M.geo; return [(lon - W) * KX, (N - lat) * KY]; };
 const spotAt = (x, y, n, a, icon, col) => { const s = nearest(x, y, walkable, 60); return s && { x, y, tx: s[0], ty: s[1], n, a, icon, col }; };
-const NESTLE = [spotAt(...(((M.addr || []).find(a => a[2] === 'Avenue Nestlé 55')) || geoXY(46.4636, 6.8366)), 'Nestlé (siège)', 'Avenue Nestlé 55', 'industry', '#5b6f82'),
-  spotAt(...geoXY(46.45648, 6.85541), 'Nestlé (Entre-Deux-Villes)', 'La Tour-de-Peilz', 'industry', '#5b6f82')].filter(Boolean);
+const NESTLE = [spotAt(...(((M.addr || []).find(a => a[2] === 'Avenue Nestlé 55')) || geoXY(46.4636, 6.8366)), 'Nestlé (siège)', 'Avenue Nestlé 55', 'industry', '#5b6f82')].filter(Boolean);
 let garePl; const GAREPL = () => garePl ??= (() => { const [gx, gy] = GARE.split(',').map(Number); let b = [gx, gy + 10], bd = 1e9; // la place côté rue (sud), pas côté rails
-  for (const r of M.roads) if (r.n === 'Place de la Gare') for (const i of r.p) { const q = xy(i), d = Math.hypot(q[0] - gx, q[1] - gy); if (d < bd) { bd = d; b = q; } } return b; })();
+  for (const r of M.roads) if (r.n === 'Place de la Gare' && !r.nc) for (const i of r.p) { const q = xy(i), d = Math.hypot(q[0] - gx, q[1] - gy); if (d < bd) { bd = d; b = q; } } return b; })();
 const garePt = () => spotAt(...GAREPL(), 'la gare', 'Place de la Gare', 'rail', '#d8232a');
-// Vélocité, les coursiers à vélo (rue Louis-Meyer 7, entrée côté rue des Jardins) : une pause au bureau toutes les 3 livraisons
-const VELO = (() => { const a = (M.addr || []).find(a => a[2] === 'Rue Louis-Meyer 7'); return a && spotAt(PORTE_VELO[0] - 1.8, PORTE_VELO[1] - 1, 'Vélocité', 'Rue Louis-Meyer 7, entrée rue des Jardins', 'bicycle', '#ff8a1f'); })();
+// Véloticé, les coursiers à vélo (rue Louis-Meyer 7, entrée côté rue des Jardins) : une pause au bureau toutes les 3 livraisons
+const VELO = (() => { const a = (M.addr || []).find(a => a[2] === 'Rue Louis-Meyer 7'); return a && spotAt(PORTE_VELO[0] - 1.8, PORTE_VELO[1] - 1, 'Véloticé', 'Rue Louis-Meyer 7, entrée rue des Jardins', 'bicycle', '#ff8a1f'); })();
 let pauseAt = 0;
 const kinds = re => places.filter(p => re.test(p.k) || re.test(p.n));
 const MUSEES = [ // [musée, d'où vient l'objet (types OSM ou 'gare'), objets, [aller, livrer]] ; expositions vérifiées le 21/12/2026
@@ -386,8 +391,9 @@ const MUSEES = [ // [musée, d'où vient l'objet (types OSM ou 'gare'), objets, 
   [/Chaplin/, /costume|clothes|second_hand/, ['un chapeau melon', 'une canne en bambou', 'une paire de chaussures bien trop grandes'], ['Va chercher $ chez « @ »', 'Apporte $ à @ : Charlot en a besoin pour la photo']],
   [/Musée des Contes/, /books|library/, ['un énorme livre de contes', 'une citrouille (pour le carrosse)', 'une pantoufle de verre, taille 36'], ['Va chercher $ chez « @ »', 'Apporte $ au @, avant minuit']],
 ];
+const DECHETS = [['un frigo des années 70', 'gros'], ['un canapé qui a trop vécu', 'gros'], ['un matelas à ressorts (qui saute tout seul)', 'gros'], ['une télé à tube', 'casse'], ['douze néons grillés', 'casse'], ['un bidon d\'huile de friture', 'renverse'], ['des pots de peinture entamés', 'renverse'], ['200 capsules de café'], ['un sac de piles usagées'], ['un sapin de Noël tout sec', 'gros'], ['des sagex plus gros que toi'], ['un aspirateur qui recrache', 'vivant', ['Pfff…', 'Vrrr ?', 'Atchoum !']]];
 function special(kind) { // missions à thème ; renvoie false si la ville n'a pas ce qu'il faut
-  const pr = (from, to, it, k, txt) => { mission = new Livraison({ from, to, item: it, kind: k || '', criT: 4, txt }); banner(`Nouvelle course : ${minus(txt[0])}.`, mission.app); return true; };
+  const pr = (from, to, it, k, txt) => { mission = new Livraison({ from, to, item: it, kind: k || '', cris: DECHETS.find(d => d[0] === it)?.[2], criT: 4, txt }); banner(`Nouvelle course : ${minus(txt[0])}.`, mission.app); return true; };
   if (kind === 'nestle' && NESTLE.length) { const n = pick(NESTLE), g = garePt(), it = pick(['un petit sachet mystérieux', 'une enveloppe « top secret »', 'un échantillon de cacao très rare', 'une capsule prototype']);
     return g && pr(g, n, it, 'casse', [`${n.n} : va chercher ${it} à la gare, sans poser de questions`, `Rapporte ${it} à ${n.n}`]); }
   if (kind === 'art') { const m = kinds(/museum|gallery|^arts_centre$/); if (m.length < 2) return false; const a = pick(m), b = pick(m.filter(x => x.n !== a.n)), it = pick(['un tableau de maître', 'une sculpture en verre', 'une momie (prêtée)', 'une installation vidéo', 'un vase Ming (probablement)']);
@@ -399,9 +405,12 @@ function special(kind) { // missions à thème ; renvoie false si la ville n'a p
   if (kind === 'scene') { const v = kinds(/nightclub|events_venue|music_venue|concert|Rocking|Castillo|Salle/i), t = kinds(/^theatre$/); if (!v.length || !t.length) return false;
     const a = pick(v), b = pick(t.filter(x => x.n !== a.n)) || pick(t), it = pick(['une console de mixage', 'six projecteurs', 'une machine à fumée', 'un piano droit', 'des kilomètres de câbles']);
     return pr(a, b, it, it.includes('piano') || it.includes('console') ? 'casse' : 'presse', [`Va chercher ${it} chez « ${a.n} »`, `Apporte ${it} chez « ${b.n} », la générale commence bientôt`]); }
-  if (kind === 'fleurs') { const f = kinds(/florist/), c = M.cemeteries || []; if (!f.length || !c.length) return false;
+  if (kind === 'fleurs') { const f = kinds(/florist/), c = (M.cemeteries || []).filter(([x, y]) => dansVevey(x, y)); if (!f.length || !c.length) return false;
     const a = pick(f), [x, y, n] = pick(c), to = spotAt(x, y, n === 'le cimetière' ? 'le cimetière' : n, '', 'cemetery', '#6b7280'), it = pick(['une couronne de fleurs', 'des chrysanthèmes', 'un bouquet de roses blanches']);
     return to && pr(a, to, it, 'casse', [`Va chercher ${it} chez « ${a.n} »`, `Dépose ${it} au ${to.n.replace(/^le /, '')}`]); }
+  if (kind === 'dechet') { const d = places.find(p => p.k === 'recycling'); if (!d) return false;
+    const [it, k] = pick(DECHETS), a = pick(sources.filter(p => { const l = Math.hypot(p.tx - d.tx, p.ty - d.ty); return l > 150 && l < 1200; })); if (!a) return false;
+    return pr(a, d, it, k, [`Débarrasse « ${a.n} » : va chercher ${it}`, `Porte ${it} à la déchèterie, avenue Reller`]); }
   if (kind === 'favori') { // commerces et ateliers préférés (favoris.js)
     const lieu = (q, ici) => q === 'ici' ? ici : q === 'gare' ? garePt() : q === 'client' ? addrTarget(ici) : pick(kinds(q).filter(p => p !== ici));
     const L = FAVORIS.flatMap(f => { const ici = places.find(p => p.n === f.n); return ici ? f.courses.map(c => [ici, ...c]) : []; });
@@ -412,9 +421,9 @@ function special(kind) { // missions à thème ; renvoie false si la ville n'a p
   return false;
 }
 function newMission(want) {
-  if (!want && VELO && deliveries - pauseAt >= 3) { pauseAt = deliveries; mission = new Pause({ from: VELO, to: VELO, item: '', kind: 'pause', txt: ['Pause au bureau Vélocité (entrée rue des Jardins)', ''] });
-    return banner('Bien roulé ! Passe au bureau pour une pause, il y a du café.', 'Vélocité'); }
-  if (!want) { let r = Math.random(); for (const [k, p] of [['nestle', 0.07], ['art', 0.07], ['musee', 0.08], ['favori', 0.1], ['scene', 0.07], ['fleurs', 0.06]]) { if (r < p) { if (special(k)) return; break; } r -= p; } } // tirage cumulé (avant, seul Nestlé sortait)
+  if (!want && VELO && deliveries - pauseAt >= 3) { pauseAt = deliveries; mission = new Pause({ from: VELO, to: VELO, item: '', kind: 'pause', txt: ['Pause au bureau Véloticé (entrée rue des Jardins)', ''] });
+    return banner('Bien roulé ! Passe au bureau pour une pause, il y a du café.', 'Véloticé'); }
+  if (!want) { let r = Math.random(); for (const [k, p] of [['dechet', 0.08], ['nestle', 0.07], ['art', 0.07], ['musee', 0.08], ['favori', 0.1], ['scene', 0.07], ['fleurs', 0.06]]) { if (r < p) { if (special(k)) return; break; } r -= p; } } // tirage cumulé (avant, seul Nestlé sortait)
   if (want === 'envie') { newEnvie(); return; }
   if (!want && Math.random() < 0.25 && newEnvie()) return;
   if (want && want !== 'renverse') return special(want) || newMission();
@@ -449,7 +458,7 @@ const PROPRES = new Set((typeof FAVORIS !== "undefined" ? FAVORIS : []).flatMap(
 const minus = s => PROPRES.has(s.split(/[\s,]/)[0]) ? s : s[0].toLowerCase() + s.slice(1);
 // notifications façon téléphone, sous la mission en haut
 const notifs = [];
-function banner(t, from = 'Vélocité') { notifs.unshift({ t, from, T: 5.5, age: 0 }); notifs.length = Math.min(notifs.length, 3); sound.ping?.(); }
+function banner(t, from = 'Véloticé') { notifs.unshift({ t, from, T: 5.5, age: 0 }); notifs.length = Math.min(notifs.length, 3); sound.ping?.(); }
 
 // ---------- son : bruitages enregistrés (jeu/sons, chargés au premier geste) ----------
 const sound = (() => {
@@ -507,6 +516,7 @@ const sound = (() => {
     aie: () => play(hasard('aie', 9), 0.8), // passant·e heurté·e
     porte: () => play('portiere', 0.6),
     clic: () => { if (!ac || muted) return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.frequency.value = 880; g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06); o.connect(g).connect(out); o.start(); o.stop(t + 0.06); }, // menus
+    melodie: notes => { if (!ac || muted) return; let t = ac.currentTime; for (const [f, d, f2] of notes) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.13, t + 0.02); g.gain.setValueAtTime(0.13, t + d * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g).connect(out); o.start(t); o.stop(t + d); t += d; } }, // klaxons du garage
     pickup: () => play('colis', 0.6),
     ping: () => play('ping', 0.4),
     win: () => play('livre', 0.6),
@@ -527,5 +537,17 @@ const radio = (() => { let a = null, k = 0, refus = false; // refus : lecture re
     if (!veut) { refus = false; return stop(); }
     if (!a && !refus) { a = new Audio(STATIONS[nom]); a.volume = (RV.volume_radio ?? 60) / 100 * 0.7; a.play().catch(() => { refus = true; stop(); }); banner(`📻 ${nom} en direct${z?.nom ? ' · ' + z.nom : ''}`, 'Radio'); }
   } }; })();
-
-
+// ---------- les gens des favoris, devant leur porte : ils saluent quand on passe (même système que Génio, `fixed`) ----------
+{ const p = { n: 'Bureau de la durabilité', k: 'townhall', a: 'Rue du Simplon 16', x: 1026.1, y: 2079.4 }, r = M.roads.length && reperes(p); if (r) places.push({ ...p, ...r, pied: r.auto, spots: [r.auto], lieu: '' }); } // service de la Ville (adresse publique), Lisa devant : tournees.js
+{ const p = { n: 'Déchèterie de Vevey', k: 'recycling', a: 'Avenue Reller', x: DECHETERIE[0], y: DECHETERIE[1] }, r = M.roads.length && reperes(p); if (r) places.push({ ...p, ...r, lieu: '' }); }
+for (const [lieu, shirt, mots] of [
+  ['Bureau de la durabilité', '#3ba55c', ['Salut, moi c\'est Lisa !', 'Salut ! Un bon de livraison ?', 'Hello ! On parle compost ?']],
+  ['Déchèterie de Vevey', '#ff8a1f', ['Salut ! C\'est pour quelle benne ?', 'Le bois à gauche, la ferraille au fond !', 'Non, pas le verre dans le carton…', 'Il marche encore, ce grille-pain ?', 'Le sagex, c\'est par là !']],
+  ['Félixette', '#d86fa8', ['Bonjour !', 'Bonjour, bienvenue chez Félixette !', 'Bonjour ! Une vieille bâche à me donner ?']],
+  ['Le Bachibouzouk', '#2f6fd2', ['Salut, moi c\'est Adrien !', 'Salut ! Tu viens au Bachi ce soir ?', 'Hé, salut !']],
+]) {
+  const l = places.find(p => p.n === lieu); if (!l) continue;
+  let s = [l.tx, l.ty]; const d = Math.hypot(l.x - s[0], l.y - s[1]) || 1; // du bord de la rue vers la façade, jusqu'au mur
+  for (let k = 0.5; k < d; k += 0.5) { const x = l.tx + (l.x - l.tx) / d * k, y = l.ty + (l.y - l.ty) / d * k; if (!walkable(x, y)) break; s = [x, y]; }
+  peds.push(Object.assign(newPed(...s), { fixed: true, home: s, shirt, mots, chez: lieu }));
+}

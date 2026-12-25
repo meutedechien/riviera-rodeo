@@ -9,10 +9,12 @@ const TYPES = {
   bike: { l: 1.8, w: 0.6, acc: 9, brake: 18, max: 26, drag: 0.35, turn: 3.2, grip: 10, cruise: 8, prog: 1 },
   moto: { l: 2.1, w: 0.8, acc: 15, brake: 22, max: 32, drag: 0.35, turn: 3, grip: 9, cruise: 10, nom: 'la moto', hud: 'Moto' },
   skate: { l: 1, w: 0.4, acc: 7, brake: 12, max: 9, drag: 0.22, turn: 3.6, grip: 5, cruise: 6, nom: 'la planche', hud: 'Planche' }, // caché : gagné au ping-pong
+  trottinette: { l: 1.1, w: 0.4, acc: 8, brake: 14, max: 10, drag: 0.22, turn: 3.6, grip: 6, cruise: 6, nom: 'la trottinette', hud: 'Trottinette' }, // prêtée, voir coloc.js
   boat: { l: 6, w: 2.4, acc: 6, brake: 6, max: 16, drag: 0.5, turn: 1.3, grip: 1.5 },
 };
+const POMPIERS = { ...TYPES.truck, acc: 12, brake: 24, max: 30, drag: 0.35, turn: 2.2, grip: 8 }; // camion de pompiers : plus rapide que les voitures
 const COLORS = ['#d8402f', '#2f6fd2', '#e8c42a', '#f0f0ec', '#26272b', '#3ba55c', '#8d4fd1', '#e07b28', '#7fb8d8', '#9a2a3c'];
-const vehicles = [], leger = v => v?.type === 'bike' || v?.type === 'skate'; // léger : on tombe si on est percuté, pas de moteur, pas de taxi
+const vehicles = [], leger = v => v?.type === 'bike' || v?.type === 'skate' || v?.type === 'trottinette'; // léger : on tombe si on est percuté, pas de moteur, pas de taxi
 // ---------- garages : stations-service et garages pour les voitures, magasins de vélos pour les vélos ----------
 const MOTIFS = { car: [['', 'Aucun'], ['bandes', 'Bandes'], ['flammes', 'Flammes'], ['damier', 'Damier'], ['pois', 'Pois'], ['eclair', 'Éclairs']],
   bike: [['', 'Aucun'], ['panier', 'Panier'], ['fanion', 'Fanion'], ['fluo', 'Pneus fluo'], ['remorque', 'Remorque (gros objets)']] };
@@ -23,43 +25,30 @@ garageBtn.style.cssText = 'position:fixed;left:50%;bottom:22%;transform:translat
 let promptAct = null; // bulle d'action contextuelle (garage, monter, descendre, ping-pong) : touche ou toucher
 garageBtn.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); promptAct?.(); }); document.body.appendChild(garageBtn);
 const garageOpen = () => { if (garageNear && !garageDiv) { garageBtn.style.display = 'none'; openGarage(...garageNear); } };
-addEventListener('keydown', e => { if (e.code === 'KeyG' && garageNear) garageOpen(); });
+addEventListener('keydown', e => { if (e.code === 'KeyG' && !e.repeat && !showHelp && !showMap && !garageDiv && !ex.on) { if (garageNear) garageOpen(); else if (!player.inV && boutiqueNear()) ouvrirBoutique(boutiqueNear()); } }); // garage, boutiques : boutique.js
 function garageCheck(v) {
-  const kind = v && (v.type === 'car' || v.type === 'van' ? 'car' : v.type === 'bike' ? 'bike' : null);
+  const kind = genreDe(v);
   garages ||= { car: places.filter(p => /^(fuel|car_wash|shop:car_repair|shop:car)$/.test(p.k)), bike: places.filter(p => /^(shop:bicycle|bicycle_rental)$/.test(p.k)) }; // triés une fois (avant : 1 000 lieux et une regex à chaque image)
-  const g = kind && garages[kind].find(p => ecart(p) < 14);
+  const g = kind && garages[kind === 'bike' ? 'bike' : 'car'].find(p => ecart(p) < 14);
   const sp = v ? Math.hypot(v.vx, v.vy) : 0;
   garageNear = g && sp < 1.5 ? [v, kind, g] : null;
-  if (garageDiv && (!g || sp > 3)) { garageDiv.remove(); garageDiv = null; }
-  const T = k => TOUCH ? 'Toucher' : k, nv = !v && nearVehicle();
+  if (garageDiv?.garde && !garageDiv.garde()) fermerPanneau(); // parti sans payer
+  const T = k => TOUCH ? 'Toucher' : k, nv = !v && nearVehicle(), bt = !v && !garageDiv && !showHelp && !epure && boutiqueNear();
   const NOM = { boat: 'le bateau', bus: 'le bus', bike: 'le vélo', van: 'la camionnette' };
-  const [txt, act] = showHelp || ex.on || garageDiv || epure && v ? [] : garageNear ? [`🔧 ${T('G')} : modifier ${kind === 'car' ? 'la voiture' : 'le vélo'}`, garageOpen]
+  const [txt, act] = showHelp || showMap || ex.on || garageDiv || epure && v ? [] : typeof jeuxBulle === 'function' && !mission?.match && jeuxBulle() || (garageNear ? [`🔧 ${T('G')} : modifier ${kind === 'car' ? 'la voiture' : kind === 'moto' ? 'la moto' : 'le vélo'}${!TOUCH && presStation() ? ' · ⏱ T : tournées' : ''}`, garageOpen]
+    : presStation() && sp < 1.5 ? [`⏱ ${T('T')} : tournées et meilleurs scores`, ouvrirTournees]
     : !v && pongTable() ? [`🏓 ${T('Espace')} : accepter le défi ping-pong`, () => startMatch(pongTable())]
     : mission?.match ? [`🏓 ${T('Espace')} : frapper${TOUCH ? '' : ' · E : abandonner'}`, pongHit]
+    : bt ? [`${nomBoutique(bt).replace(' ', ` ${T('G')} : `)}`, () => ouvrirBoutique(bt)]
     : nv ? [`🚪 ${T('E')} : ${nv.ai ? 'emprunter' : 'monter dans'} ${NOM[nv.type] || TYPES[nv.type].nom || 'la voiture'}`, toggleVehicle]
-    : v && sp < 0.4 ? [`🚪 ${T('E')} : descendre`, toggleVehicle] : [];
+    : v && sp < 0.4 ? [`🚪 ${T('E')} : descendre`, toggleVehicle] : []);
   promptAct = act || null;
   if (garageBtn.textContent !== (txt || '')) garageBtn.textContent = txt || '';
   const show = txt ? 'block' : 'none'; if (garageBtn.style.display !== show) garageBtn.style.display = show;
 }
-function openGarage(v, kind, g) {
-  const d = garageDiv = document.createElement('div'); document.body.appendChild(d);
-  d.style.cssText = (innerWidth > innerHeight ? 'position:fixed;left:12px;top:50%;transform:translateY(-50%);max-height:92vh;' : 'position:fixed;left:50%;bottom:8px;transform:translateX(-50%);max-height:44vh;') + 'overflow:auto;width:min(340px,92vw);background:rgba(18,20,26,.94);color:#eee;font:14px system-ui;border:1px solid #555;border-radius:12px;padding:14px;z-index:6;user-select:none;-webkit-user-select:none';
-  d.addEventListener('pointerdown', e => e.stopPropagation()); d.addEventListener('keydown', e => e.stopPropagation());
-  const sw = (cols, on, attr) => cols.map(c => `<span data-${attr}="${c}" style="display:inline-block;width:30px;height:30px;margin:3px;border-radius:50%;background:${c};cursor:pointer;border:3px solid ${c === on ? '#ffd23a' : '#0000'}"></span>`).join('');
-  const draw = () => { d.innerHTML = `<div style="font-weight:bold;color:#ffd23a;font-size:16px">🔧 ${g.n}</div><div style="color:#aaa;font-size:12px;margin-bottom:8px">${kind === 'car' ? 'Peinture et déco de ta voiture' : 'Couleur et accessoires de ton vélo'} · gratuit</div>
-    <div>Couleur</div><div>${sw(PAINT, v.color, 'c')}</div>
-    <div style="margin-top:6px">${kind === 'car' ? 'Motif' : 'Accessoire'}</div><div>${MOTIFS[kind].map(([m, n]) => `<span data-m="${m}" style="display:inline-block;padding:6px 10px;margin:3px;border-radius:14px;cursor:pointer;background:${(v.motif || '') === m ? '#ffd23a' : '#333'};color:${(v.motif || '') === m ? '#111' : '#eee'}">${n}</span>`).join('')}</div>
-    ${v.motif ? `<div style="margin-top:6px">Couleur du ${kind === 'car' ? 'motif' : 'détail'}</div><div>${sw(PAINT, v.motifCol, 'mc')}</div>` : ''}
-    <div data-ok style="margin-top:10px;text-align:center;padding:10px;border-radius:8px;background:#ffd23a;color:#111;font-weight:bold;cursor:pointer">C'est parti !</div>`; };
-  d.onclick = e => { const t = e.target.closest('[data-c],[data-m],[data-mc],[data-ok]'); if (!t) return;
-    if (t.dataset.ok != null) { d.remove(); garageDiv = null; return; }
-    if (t.dataset.c) v.color = t.dataset.c; if (t.dataset.mc) v.motifCol = t.dataset.mc;
-    if (t.dataset.m != null) { v.motif = t.dataset.m || null; v.motifCol ||= '#f0f0ec'; }
-    sound.clic(); draw(); };
-  draw();
-}
-const newVehicle = (type, x, y, a, color) => ({ type, x, y, a, vx: 0, vy: 0, l: TYPES[type].l, w: TYPES[type].w, color: color || pick(COLORS), ai: null });
+let vehId = 0; // numéro commun à tous les joueurs pour les véhicules de départ (multi.js)
+const newVehicle = (type, x, y, a, color) => ({ id: ++vehId, type, x, y, a, vx: 0, vy: 0, l: TYPES[type].l, w: TYPES[type].w, color: color || pick(COLORS), ai: null });
+const enTandem = v => Object.assign(v, { m: 'tandem', l: 3.4, w: 0.8 });
 const enCargo = v => Object.assign(v, { m: 'cargo', l: 2.6, w: 0.85, charge: pick(['enfants', 'colis', 'legumes', 'chien', 'vide']) }); // biporteur : caisse à l'avant
 function poserSkate() { // la planche (une seule) à côté du joueur, dans un sens où elle tient
   const v = vehicles.find(o => o.type === 'skate') || newVehicle('skate', 0, 0, 0, '#e85aa8'), a0 = player.a;
@@ -80,6 +69,13 @@ function fits(v, x, y, a) {
     if (!ok(x + lx * c - ly * s, y + lx * s + ly * c)) return false;
   }
   return true;
+}
+// deux véhicules se touchent-ils ? rectangles tournés, axes séparateurs ; g : marge en mètres. ax, ay, aa : position essayée pour a
+function touche(a, b, g = 0, ax = a.x, ay = a.y, aa = a.a) {
+  const dx = b.x - ax, dy = b.y - ay; if (Math.hypot(dx, dy) > (a.l + a.w + b.l + b.w) / 2 + g) return false;
+  const ca = Math.cos(aa), sa = Math.sin(aa), cb = Math.cos(b.a), sb = Math.sin(b.a), c = Math.abs(ca * cb + sa * sb), s = Math.abs(ca * sb - sa * cb);
+  return Math.abs(dx * ca + dy * sa) < (a.l + b.l * c + b.w * s) / 2 + g && Math.abs(dy * ca - dx * sa) < (a.w + b.l * s + b.w * c) / 2 + g
+    && Math.abs(dx * cb + dy * sb) < (b.l + a.l * c + a.w * s) / 2 + g && Math.abs(dy * cb - dx * sb) < (b.w + a.l * s + a.w * c) / 2 + g;
 }
 const crowded = (x, y, r) => vehicles.some(o => Math.hypot(o.x - x, o.y - y) < r);
 function park(r, t) {
@@ -153,7 +149,7 @@ const player = { x: sx, y: sy, a: -Math.PI / 2, inV: null };
 
 const parkRoads = carRoads.filter(r => !r.ug && r.w >= 5 && r.k !== 'primary');
 const CITY = Math.min(8, GW * GH / 335000); // taille de la carte par rapport à la petite zone de test
-// vélos de Vélocité, rangés le long des façades de la rue des Jardins de part et d'autre de l'entrée (points relevés sur la carte)
+// vélos de Véloticé, rangés le long des façades de la rue des Jardins de part et d'autre de l'entrée (points relevés sur la carte)
 const PORTE_VELO = [435.3, 1973];
 { const pl = []; // six vélos + deux vélos cargo, les places les plus proches de l'entrée, chacun sa couleur
   for (const [[ax, ay], [bx, by]] of [[[437, 1970.2], [433.5, 1976.4]], [[433.5, 1977.3], [424, 1993.8]]]) { const L = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L;

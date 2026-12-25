@@ -23,7 +23,8 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyC') return menuAct('explore');
   if (ex.on) { if (e.code === 'Enter' || e.code === 'KeyE') teleport(); if (e.code === 'KeyH' || e.code === 'Escape') showHelp = true; return; }
   if (['KeyE', 'KeyF', 'Enter'].includes(e.code)) toggleVehicle();
-  if (e.code === 'KeyM') showMap = !showMap;
+  if (e.code === 'KeyM') carteOuvre();
+  if (showMap && /^[+=-]$/.test(e.key || '')) carteZoom(e.key === '-' ? 1 / 1.4 : 1.4, innerWidth / 2, innerHeight / 2);
   if (e.code === 'KeyH' || e.code === 'Escape' && !showMap) { showHelp = true; return; }
   if (e.code === 'KeyK') sortirSkate();
   if (e.code === 'KeyN') menuAct('son');
@@ -34,16 +35,16 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 let drag = null; const ptr = new Map();
-addEventListener('pointerdown', e => { if (e.target.tagName !== 'CANVAS') return; sound.start(); if (showHelp) return menuClick(e.clientX, e.clientY); if (mission?.match) return pongHit(); ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ex.on) drag = [e.clientX, e.clientY]; });
+addEventListener('pointerdown', e => { if (e.target.tagName !== 'CANVAS') return; sound.start(); if (showHelp) return menuClick(e.clientX, e.clientY); if (mission?.match) return pongHit(); ptr.set(e.pointerId, [e.clientX, e.clientY]); if (ex.on || showMap) drag = [e.clientX, e.clientY]; });
 addEventListener('pointerup', e => { ptr.delete(e.pointerId); drag = null; });
 addEventListener('pointercancel', e => { ptr.delete(e.pointerId); drag = null; });
 addEventListener('pointermove', e => {
-  if (ptr.size === 2 && ptr.has(e.pointerId) && ex.on) { // pincer pour zoomer
+  if (ptr.size === 2 && ptr.has(e.pointerId) && (ex.on || showMap)) { // pincer pour zoomer
     const [a, b] = [...ptr.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]); ptr.set(e.pointerId, [e.clientX, e.clientY]);
-    const [c, f] = [...ptr.values()]; ex.z = clamp(ex.z * Math.hypot(c[0] - f[0], c[1] - f[1]) / (d0 || 1), 1.5, 40); return; }
+    const [c, f] = [...ptr.values()]; drag = null; if (showMap) return carteZoom(Math.hypot(c[0] - f[0], c[1] - f[1]) / (d0 || 1), (c[0] + f[0]) / 2, (c[1] + f[1]) / 2); ex.z = clamp(ex.z * Math.hypot(c[0] - f[0], c[1] - f[1]) / (d0 || 1), 1.5, 40); return; }
   if (ptr.has(e.pointerId)) ptr.set(e.pointerId, [e.clientX, e.clientY]);
-  if (!drag) return; ex.x -= (e.clientX - drag[0]) / cam.z; ex.y -= (e.clientY - drag[1]) / cam.z; drag = [e.clientX, e.clientY]; });
-addEventListener('wheel', e => { if (!ex.on) return; e.preventDefault(); ex.z = clamp(ex.z * Math.exp(-e.deltaY * 0.0015), 1.5, 40); }, { passive: false });
+  if (!drag) return; if (showMap) { carteBouge(e.clientX - drag[0], e.clientY - drag[1]); drag = [e.clientX, e.clientY]; return; } ex.x -= (e.clientX - drag[0]) / cam.z; ex.y -= (e.clientY - drag[1]) / cam.z; drag = [e.clientX, e.clientY]; });
+addEventListener('wheel', e => { if (showMap && !showHelp && e.target.tagName === 'CANVAS') { e.preventDefault(); return carteZoom(Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY); } if (!ex.on) return; e.preventDefault(); ex.z = clamp(ex.z * Math.exp(-e.deltaY * 0.0015), 1.5, 40); }, { passive: false });
 addEventListener('blur', () => keys.clear());
 const down = (...c) => c.some(k => keys.has(k));
 // ---------- commandes tactiles (téléphone) : joystick à gauche, boutons à droite ----------
@@ -87,14 +88,16 @@ if (TOUCH) {
 }
 
 // ---------- manette (PS4 et autres, disposition standard) : chaque bouton devient une touche du clavier ----------
-let padStick = false, padVus = ''; const padOn = {}; // padVus : boutons appuyés, affichés dans Réglages > commandes
+let rond = '', padStick = false, padVus = ''; const padOn = {}; // padVus : boutons appuyés, affichés dans Réglages > commandes
 (function manette() {
   requestAnimationFrame(manette);
   const g = [...(navigator.getGamepads?.() || [])].find(Boolean); if (!g) return;
-  const b = i => (g.buttons[i]?.value || 0) > 0.3, ax = i => Math.abs(g.axes[i] || 0) > 0.2 ? g.axes[i] : 0, sx = ax(0), sy = ax(1), menu = showHelp || paused || showMap;
+  const b = i => (g.buttons[i]?.value || 0) > 0.3, ax = i => Math.abs(g.axes[i] || 0) > 0.2 ? g.axes[i] : 0, sx = ax(0), sy = ax(1), menu = showHelp || paused || showMap || !!garageDiv;
+  if (!b(1)) rond = ''; else rond ||= menu ? 'menu' : 'jeu'; // ○ garde son rôle tant qu'il est appuyé : ouvrir un panneau ne le referme pas aussitôt
+  if (showMap) { carteZoom((b(5) ? 1.03 : 1) / (b(4) ? 1.03 : 1), innerWidth / 2, innerHeight / 2); carteBouge(-ax(2) * 14, -ax(3) * 14); } // carte : R1 et L1 zooment, le stick droit déplace
   const etat = { // façon GTA : R2/L2 gaz et frein (marche arrière) · R1 ou ✕ frein à main · △ monter · ○ au feu (camion) · R3 klaxon · L3 ou ✕ (à pied) courir · ▢ planche · L1 indice · pavé carte · Share explorer · Options menu · PS pause
-    KeyE: b(3), Space: (b(0) || b(5)) && !menu && !ex.on, Enter: b(0) && (menu || ex.on), KeyQ: b(11) && !menu, Escape: b(1) && menu, ShiftLeft: b(10) || b(0) && !player.inV, KeyW: b(7), KeyS: b(6), KeyI: b(4), KeyK: b(2),
-    KeyH: b(9), KeyR: b(1) && !menu, KeyM: b(17), KeyC: b(8), KeyP: b(16),
+    KeyE: b(3), Space: (b(0) || b(5)) && !menu && !ex.on, Enter: b(0) && (menu || ex.on), KeyQ: b(11) && !menu, Escape: rond === 'menu', KeyG: rond === 'jeu' && player.inV?.m !== 'pompiers', ShiftLeft: b(10) || b(0) && !player.inV, KeyW: b(7), KeyS: b(6), KeyI: b(4) && !showMap, KeyK: b(2),
+    KeyH: b(9), KeyR: rond === 'jeu', KeyT: rond === 'jeu' && player.inV?.m === 'cargo' && !garageNear, KeyM: b(17), KeyC: b(8), KeyP: b(16),
     ArrowUp: b(12) || (menu || ex.on) && sy < -0.5, ArrowDown: b(13) || (menu || ex.on) && sy > 0.5,
     ArrowLeft: b(14) || (player.inV && !opts.padDir || ex.on) && sx < -0.25, ArrowRight: b(15) || (player.inV && !opts.padDir || ex.on) && sx > 0.25 };
   padVus = g.buttons.map((x, i) => x.value > 0.3 ? i : -1).filter(i => i >= 0).join(' ');
@@ -104,7 +107,7 @@ let padStick = false, padVus = ''; const padOn = {}; // padVus : boutons appuyé
 })();
 
 function honk() {
-  leger(player.inV) ? sound.tut(true) : sound.horn();
+  const kl = KLAXONS[player.inV.mods?.klaxon]; kl ? sound.melodie(kl[1]) : leger(player.inV) ? sound.tut(true) : sound.horn();
   const v = player.inV;
   for (const p of peds) if (!p.down && Math.hypot(p.x - v.x, p.y - v.y) < 16) {
     const a = Math.atan2(p.y - v.y, p.x - v.x);

@@ -31,18 +31,23 @@ function decale(v) { // virage serré : un petit pas de côté pour que le nez o
   return false;
 }
 function drive(v, dt, inp) {
-  const T = TYPES[v.type], hx = Math.cos(v.a), hy = Math.sin(v.a);
+  let T = v.m === 'pompiers' ? POMPIERS : v.T || TYPES[v.type]; const hx = Math.cos(v.a), hy = Math.sin(v.a);
+  if (v.type === 'charrette' && inp && down('ShiftLeft', 'ShiftRight')) T = { ...T, max: 13, acc: 9 }; // on court avec l'Animambule
+  if (v.m === 'tandem') T = { ...T, max: T.max * (v.deux ? 1.35 : 0.9), acc: T.acc * (v.deux ? 1.6 : 0.8) }; // à deux, ça file ; seul·e, c'est lourd
   let f = v.vx * hx + v.vy * hy, s = -v.vx * hy + v.vy * hx;
+  const f0 = f, nit = !!(T.nitro && inp?.up && f > 1 && (v.nit ??= 1) > 0 && down('ShiftLeft', 'ShiftRight')); // nitro : 3 s de réserve, 12 s pour la refaire
+  if (T.nitro) { v.nit = nit ? v.nit - dt / 3 : Math.min(1, (v.nit ?? 1) + dt / 12); if (v.nit <= 0) v.nit = -0.15; } v.flam = nit;
   if (inp) {
+    if (nit) f += T.acc * 1.5 * dt;
     if (inp.up) f += (f < -0.5 ? T.brake : T.acc * (T.prog ? 1 - 0.6 * Math.max(0, f) / T.max : 1)) * dt; // vélo : démarre fort, plafonne en douceur
     if (inp.down) f -= (f > 0.5 ? T.brake : T.acc * 0.5) * dt;
     const a0 = v.a;
     v.a += inp.steer * T.turn * dt * clamp(f / 5, -1, 1) * (inp.hand ? 1.5 : 1);
     if (!fits(v, v.x, v.y, v.a) && !(v.w < 1 && decale(v))) v.a = a0;
   }
-  const rough = v.type !== 'boat' && !(cell(v.x, v.y) & ROAD) ? (v.type === 'bike' ? 0.1 : 0.7) : 0;
+  const rough = v.type !== 'boat' && !(cell(v.x, v.y) & ROAD) ? (v.type === 'bike' ? 0.1 : 0.7) * (T.terrain ?? 1) : 0;
   f *= Math.max(0, 1 - (T.drag + rough + (inp && inp.hand ? 1.2 : 0)) * dt);
-  f = clamp(f, -T.max * 0.35, T.max);
+  f = clamp(f, -T.max * 0.35, nit ? T.max * 1.35 : Math.max(T.max, f0 - 14 * dt)); // fin de nitro : la vitesse retombe en douceur
   s *= Math.max(0, 1 - T.grip * (inp && inp.hand ? 0.12 : 1) * dt);
   v.vx = hx * f - hy * s; v.vy = hy * f + hx * s;
   move(v, dt);
@@ -76,7 +81,7 @@ function aiStep(v, dt) {
     }
     ai.a = ai.b; ai.b = c; return;
   }
-  const da = angDiff(v.a, Math.atan2(ty - v.y, tx - v.x));
+  const da = angDiff(v.a, Math.atan2(ty - v.y, tx - v.x)), a0 = v.a;
   v.a += clamp(da, -2.4 * dt, 2.4 * dt);
   let want = TYPES[v.type].cruise * (Math.abs(da) > 0.5 ? 0.4 : 1);
   const range = v.l / 2 + 5 + ai.sp * 0.7;
@@ -104,7 +109,16 @@ function aiStep(v, dt) {
   if (v.tutT > 0) v.tutT -= dt;
   ai.sp += clamp(want - ai.sp, -14 * dt, 4 * dt);
   v.vx = Math.cos(v.a) * ai.sp; v.vy = Math.sin(v.a) * ai.sp;
-  v.x += v.vx * dt; v.y += v.vy * dt;
+  const nx = v.x + v.vx * dt, ny = v.y + v.vy * dt;
+  for (const o of proches(v.x, v.y)) { // dernier garde-fou : jamais l'une sur l'autre, même en se faufilant ; s'éloigner reste permis
+    if (o === v || o.type === 'boat' || !o.sous !== !v.sous || o === player.inV && ai.force > 0 || !touche(v, o, -0.05, nx, ny)) continue;
+    if (touche(v, o, -0.05, v.x, v.y, a0) && Math.hypot(o.x - nx, o.y - ny) > Math.hypot(o.x - v.x, o.y - v.y)) continue;
+    v.a = a0; v.vx = v.vy = ai.sp = 0; ai.coince = (ai.coince || 0) + dt;
+    const vue = Math.min(Math.hypot(v.x - player.x, v.y - player.y), Math.hypot(v.x - cam.x, v.y - cam.y)) < 60;
+    if (ai.coince > (vue ? 10 : 2) && o !== player.inV) { ai.coince = 0; placeAI(v, v.line ? null : player); } // bloquée pour de bon : elle repart ailleurs ; ponytail: sous nos yeux elle disparaît au bout de 10 s, une vraie marche arrière si ça se voit trop
+    return; }
+  if (ai.sp > 1) ai.coince = 0;
+  v.x = nx; v.y = ny;
 }
 // collisions entre véhicules : chaque véhicule = une rangée de cercles
 function circles(v) {
@@ -155,7 +169,7 @@ function pedStep(p, dt) {
     p.a = Math.atan2(player.y - p.y, player.x - p.x);
     [p.x, p.y] = p.home; // toujours à sa place devant la boutique
     const near = Math.hypot(player.x - p.x, player.y - p.y) < 10;
-    if (near && !p.near) say(p, pick(['Salut, salut !', 'Bonjour, bonjour !', 'Salut, salut ! Bonjour, bonjour !']), 2.2); // à chaque passage
+    if (near && !p.near) say(p, pick(p.mots || ['Salut, salut !', 'Bonjour, bonjour !', 'Salut, salut ! Bonjour, bonjour !']), 2.2); // à chaque passage
     p.near = near;
     return;
   }
@@ -206,10 +220,11 @@ function pedStep(p, dt) {
     for (const [a, b] of footEdges) { const [x, y] = xy(b), d = Math.hypot(x - p.x, y - p.y); if (d < bd) { bd = d; best = [a, b]; } }
     p.from = best[0]; p.to = best[1];
   }
-  if (p.kf !== p.from || p.kt !== p.to) { p.kf = p.from; p.kt = p.to; [p.tx, p.ty] = lanePoint(p.from, p.to, pedOff(p, p.from, p.to)); } // recalculé au changement de tronçon seulement
+  if (p.kf !== p.from || p.kt !== p.to) { p.kf = p.from; p.kt = p.to; const q = trottoir(p, p.from, p.to); p.fin = q[1]; [p.tx, p.ty] = q[0]; } // d'abord le début du trottoir (la traversée, s'il y en a une, est courte), puis son bout
   const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
   if (d < 0.8) {
-    const n = nextNode(footAdj, p.from, p.to);
+    if (p.fin) { [p.tx, p.ty] = p.fin; p.fin = null; return; }
+    const n = suiteTrottoir(p);
     if (n === null) { if (!placePed(p, player)) p.from = null; return; }
     p.from = p.to; p.to = n; return;
   }
@@ -244,16 +259,19 @@ function update(dt) {
     ex.x = clamp(ex.x + ((down('KeyD', 'ArrowRight') ? 1 : 0) - (down('KeyA', 'ArrowLeft') ? 1 : 0)) * k, 0, GW);
     ex.y = clamp(ex.y + ((down('KeyS', 'ArrowDown') ? 1 : 0) - (down('KeyW', 'ArrowUp') ? 1 : 0)) * k, 0, GH);
   }
-  const v = player.inV, ctl = !ex.on, steer = ctl ? (down('KeyD', 'ArrowRight') ? 1 : 0) - (down('KeyA', 'ArrowLeft') ? 1 : 0) : 0;
+  if (showMap && !showHelp) carteBouge(((down('KeyA', 'ArrowLeft') ? 1 : 0) - (down('KeyD', 'ArrowRight') ? 1 : 0)) * 700 * dt, ((down('KeyW', 'ArrowUp') ? 1 : 0) - (down('KeyS', 'ArrowDown') ? 1 : 0)) * 700 * dt); // carte ouverte : les flèches la déplacent, pas nous
+  const v = player.inV, ctl = !ex.on && !showMap, steer = ctl ? (down('KeyD', 'ArrowRight') ? 1 : 0) - (down('KeyA', 'ArrowLeft') ? 1 : 0) : 0;
   for (const o of vehicles) {
     if (o === v) drive(o, dt, !ctl ? null : stick && stick.m > 0.25 ? stickDrive(o) : { up: down('KeyW', 'ArrowUp'), down: down('KeyS', 'ArrowDown'), steer, hand: down('Space') });
+    else if (o.suivi) { o.x += o.vx * dt; o.y += o.vy * dt; } // multijoueur : position envoyée par l'hôte
     else if (o.ai) aiStep(o, dt);
     else if (o.vx || o.vy) drive(o, dt, null);
   }
   // les voitures qui sortent de la carte réapparaissent ailleurs
-  for (const o of vehicles) if (o.ai && !o.line && (o.x < -30 || o.y < -30 || o.x > GW + 30 || o.y > GH + 30)) placeAI(o, player);
+  for (const o of vehicles) if (o.ai && !o.suivi && !o.line && (o.x < -30 || o.y < -30 || o.x > GW + 30 || o.y > GH + 30)) placeAI(o, player);
   if ((crowdT -= dt) <= 0) { crowdT = 0.5; // trafic et passant·es trop loin : ils reviennent autour du joueur
-    for (const o of vehicles) if (o.ai && !o.line && o !== player.inV && Math.hypot(o.x - player.x, o.y - player.y) > 260) placeAI(o, player);
+    const ici = [player, ...(typeof JOUEURS !== 'undefined' ? JOUEURS.values() : [])]; // en ligne : le trafic reste autour de tout le monde
+    for (const o of vehicles) if (o.ai && !o.suivi && !o.line && o !== player.inV && ici.every(j => Math.hypot(o.x - j.x, o.y - j.y) > 260)) { const j = pick(ici); placeAI(o, j); }
     for (const p of peds) if (!p.fixed && !p.hail && !p.flane && Math.hypot(p.x - player.x, p.y - player.y) > 280) placePed(p, player); }
   collideVehicles();
   garageCheck(v);
@@ -265,7 +283,7 @@ function update(dt) {
   } else {
     const st = ctl && stick && stick.m > 0.2, [mx, my] = versMonde(st ? stick.x : steer, st ? stick.y : ctl ? (down('KeyS', 'ArrowDown') ? 1 : 0) - (down('KeyW', 'ArrowUp') ? 1 : 0) : 0);
     if (mx || my) {
-      const sp = (down('ShiftLeft', 'ShiftRight') ? 7 : 4) * (cell(player.x, player.y) & GUE ? 0.5 : 1), l = Math.hypot(mx, my); // dans la rivière : on avance à moitié
+      const sp = (down('ShiftLeft', 'ShiftRight') ? 7 : 4) * (player.tonus > 0 ? 1.4 : 1) * (cell(player.x, player.y) & GUE ? 0.5 : 1), l = Math.hypot(mx, my); // dans la rivière : on avance à moitié
       player.a = Math.atan2(my, mx);
       const nx = player.x + mx / l * sp * dt, ny = player.y + my / l * sp * dt;
       const pas = (x, y) => walkable(x, y) && (!player.sous || underTunnel(x, y) || presBouche(x, y)); // sous terre : sortie par les bouches seulement
@@ -289,11 +307,12 @@ function update(dt) {
     const near = peds.filter(p => !p.fixed && !p.down && p.sayT <= 0 && Math.hypot(p.x - player.x, p.y - player.y) < 30);
     if (near.length) { const l = newsLine(); say(pick(near), l, 3 + l.length / 20); }
   }
-  stepMission(dt);
+  stepMission(dt); if (typeof jeuxStep === 'function') jeuxStep(dt); // jeux à plusieurs (jeux.js)
   const sp = v ? Math.hypot(v.vx, v.vy) : 0;
   sound.engine(!!v && !leger(v), sp, v?.type); // radio.step(dt) : radio mise de côté (retours du 22/12)
   if ((streetT -= dt) <= 0) { streetName = currentStreet(); streetT = 0.4; }
   if (player.sayT > 0) player.sayT -= dt;
+  if (player.tonus > 0) player.tonus -= dt; // en-cas (boutique.js)
   if (v?.type === 'skate') { if (v.spin > 0) v.spin -= dt; // skatepark du quai de la Veveyse : une figure toutes les 2 s en roulant, plus payée dans le bowl
     const [bx, by] = skP(355, 468), sk = Math.hypot(v.vx, v.vy);
     if (Math.hypot(v.x - SKATE.x, v.y - SKATE.y) < SKATE.r && sk > 3 && (v.figT = (v.figT || 0) + dt) > 2) {

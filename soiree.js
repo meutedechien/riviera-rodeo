@@ -164,7 +164,10 @@
       f.step += e > 0.05 ? Math.min(m * 1.5, 0.25) : 0; f.saut = e > 0.05 ? 0 : Math.max(0, Math.sin(performance.now() / 130 + f.d * 5)) * 0.12; // à l'arrêt, ils sautillent
     }
   }
-  const update0 = update; update = dt => { update0(dt); fouleStep(dt); };
+  const update0 = update; update = dt => { update0(dt); fouleStep(dt);
+    const v = player.inV; if (v?.type !== 'charrette' || v.prise) return; v.prise = true; // on prend la place de la personne qui tirait : elle s'écarte
+    const c = Math.cos(v.a), s = Math.sin(v.a); for (const w of [1.6, -1.6, 2.6, -2.6]) { const x = v.x + c * 1.9 - s * w, y = v.y + s * 1.9 + c * w; if (!walkable(x, y)) continue;
+      const q = Object.assign(newPed(x, y), { shirt: '#2f6fd2', skin: '#d9a07a' }); peds.push(q); say(q, pick(['Je te laisse les brancards !', 'À toi de tirer !', 'Merci, j\'ai les bras en compote.']), 3); break; } };
   const engine0 = sound.engine; sound.engine = (on, ...r) => engine0.call(sound, on && !['cadeau', 'charrette'].includes(player.inV?.type), ...r); // ça pédale, ça tire
 
   // ---------- dessin ----------
@@ -188,7 +191,7 @@
         poly([[...p, Z0 - 0.25], [...q, Z0 - 0.25], [...q, Z1], [...p, Z1]], shade(J, face ? 1 + 0.1 * (gx * -0.5 + gy * -0.8) : 0.9));
       ctx.strokeStyle = shade(J, 0.5); ctx.lineWidth = 0.12; ctx.beginPath(); for (const [u, w] of [[A, -D], [B, -D], [B, D], [A, D]]) ctx.lineTo(...P3(...W(u, w), Z1)); ctx.closePath(); ctx.stroke(); // rebord
       v.pas = (v.pas || 0) + Math.hypot(v.x - (v.px ?? v.x), v.y - (v.py ?? v.y)); v.px = v.x; v.py = v.y;
-      ctx.save(); ctx.translate(...W(1.9, 0)); ctx.scale(1.25, 1.25); drawPerson(0, 0, v.a, '#2f6fd2', '#d9a07a', false, v.pas); ctx.restore(); return; }
+      ctx.save(); ctx.translate(...W(1.9, 0)); ctx.scale(1.25, 1.25); if (v === player.inV) drawPerson(0, 0, v.a, '#ffcc00', '#f1c9a5', false, v.pas); else if (!v.prise || v.pris > performance.now() - 1000) drawPerson(0, 0, v.a, '#2f6fd2', '#d9a07a', false, v.pas); ctx.restore(); return; } // c'est toi qui tires ; une fois prise puis laissée, plus personne aux brancards
     if (v.type !== 'cadeau') return drawCar0(v);
     const c = Math.cos(v.a), s = Math.sin(v.a), W = (u, w) => [v.x + u * c - w * s, v.y + u * s + w * c], Z0 = 0.4, Z1 = 3.4, A = -2, B = 0.6, D = 0.85; // 1,7 m de large ; sa largeur de conduite est celle d'un vélo, pour se faufiler
     const poly = (pts, col) => { ctx.fillStyle = col; ctx.beginPath(); for (const [u, w, z] of pts) ctx.lineTo(...P3(...W(u, w), z)); ctx.closePath(); ctx.fill(); };

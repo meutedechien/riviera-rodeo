@@ -6,14 +6,32 @@ const SKINS = ['#f1c9a5', '#d9a77e', '#b07a52', '#7d5136'];
 const peds = [];
 function placePed(p, farFrom, near = farFrom) {
   for (let k = 0; k < 200; k++) {
-    const [a, b] = pick(footEdges), [x, y] = lanePoint(b, a, -pedOff(p, a, b));
+    const [a, b] = pick(footEdges), [x, y] = trottoir(p, a, b)[0];
     if (farFrom && Math.hypot(x - farFrom.x, y - farFrom.y) < 90) continue;
     if (near && k < 190 && Math.hypot(x - near.x, y - near.y) > 220) continue;
-    if (!walkable(x, y)) continue;
-    Object.assign(p, { x, y, from: a, to: b, down: 0, dodge: 0 });
+    if (!walkable(x, y) || k < 180 && cell(x, y) & ROAD) continue;
+    Object.assign(p, { x, y, from: a, to: b, kf: null, down: 0, dodge: 0 });
     return true;
   }
   return false;
+}
+// trottoir du tronçon a → b : [début, fin], raccourci aux carrefours pour ne pas déborder sur la rue qu'on croise
+const recul = new Map();
+function coin(n, r) { // distance à garder au carrefour n quand on longe r : la demi-largeur de la plus large des autres rues
+  const k = n + '|' + r.w + '|' + (r.n || ''); let d = recul.get(k); if (d !== undefined) return d; d = 0; const v = footAdj.get(n) || [];
+  if (v.length > 2 || !r.car) for (const m of v) { const q = edgeRoad.get(n + ',' + m); if (q !== r && q.car && !(r.car && v.length < 3)) d = Math.max(d, q.w / 2 + 1.1); }
+  recul.set(k, d); return d;
+}
+function trottoir(p, a, b) {
+  const r = edgeRoad.get(a + ',' + b), o = pedOff(p, a, b), [ax, ay] = xy(a), [bx, by] = xy(b), l = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / l, uy = (by - ay) / l;
+  const i = Math.min(coin(a, r), l * 0.45), j = Math.min(coin(b, r), l * 0.45);
+  return [[ax + ux * i - uy * o, ay + uy * i + ux * o], [bx - ux * j - uy * o, by - uy * j + ux * o]];
+}
+const surChaussee = (x0, y0, x1, y1) => { let n = 0; const L = Math.hypot(x1 - x0, y1 - y0), k = Math.ceil(L); for (let i = 0; i <= k; i++) { const c = cell(x0 + (x1 - x0) * i / (k || 1), y0 + (y1 - y0) * i / (k || 1)); n += c & BUILD ? 3 : c & ROAD && !(c & UG) ? 1 : 0; } return n; }; // mètres de chaussée (ou de mur) sur ce trajet
+function suiteTrottoir(p) { // la suite : on reste sur le trottoir tant qu'on peut, on traverse de temps en temps
+  const c = (footAdj.get(p.to) || []).filter(k => k !== p.from && onMap(k)); if (!c.length) return null; const s0 = p.side, l = [];
+  for (const n of c) for (const s of edgeRoad.get(p.to + ',' + n).car ? [1, -1] : [s0]) { p.side = s; const [d, f] = trottoir(p, p.to, n); l.push([surChaussee(p.x, p.y, ...d) + surChaussee(...d, ...f), n, s]); }
+  p.side = s0; l.sort((q, r) => q[0] - r[0]); const q = pick(Math.random() < 0.12 ? l : l.filter(q => q[0] <= l[0][0] + 1)); p.side = q[2]; return q[1];
 }
 function pedOff(p, a, b) { const r = edgeRoad.get(a + ',' + b); return r.car ? (r.w / 2 + 1.1) * p.side : p.lat; }
 function newPed(x, y) {

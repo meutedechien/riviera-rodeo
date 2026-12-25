@@ -24,7 +24,7 @@ const ICONS = [[/bakery|pastry/, 'bakery', FOOD], [/^restaurant$/, 'restaurant',
   [/florist/, 'florist', SHOP], [/jewelry|watch/, 'jewelry-store', SHOP], [/shoes/, 'shoe', SHOP], [/optician/, 'optician', HEALTH],
   [/bicycle/, 'bicycle', SHOP], [/clothes|boutique/, 'clothing-store', SHOP], [/hairdresser|beauty/, 'hairdresser', SHOP],
   [/chocolate|confectionery/, 'confectionery', FOOD], [/wine|alcohol/, 'alcohol-shop', DRINK], [/doctors|clinic/, 'doctor', HEALTH],
-  [/dentist/, 'dentist', HEALTH], [/townhall/, 'town-hall', OTHER], [/fuel/, 'fuel', OTHER], [/travel_agency/, 'suitcase', SHOP],
+  [/dentist/, 'dentist', HEALTH], [/townhall/, 'town-hall', OTHER], [/^recycling$/, 'recycling', HEALTH], [/fuel/, 'fuel', OTHER], [/travel_agency/, 'suitcase', SHOP],
   [/mobile_phone/, 'mobile-phone', SHOP], [/music/, 'music', CULTURE], [/gift/, 'gift', SHOP], [/hardware|doityourself/, 'hardware', SHOP],
   [/furniture/, 'furniture', SHOP], [/^shop:/, 'shop', SHOP]];
 for (const p of places) [, p.icon, p.col] = ICONS.find(i => i[0].test(p.k)) || [0, 'marker', OTHER];
@@ -92,6 +92,9 @@ function drawBox(P, x, y, w, d, z0, z1, col, top, cx, cy, rot = 0) { // boîte t
   }
   quad(P, c.map(([a, b]) => [a, b, z1]), top || col);
 }
+function distFacade(p, x, y) { // distance d'un point au bord d'un polygone
+  let m = Infinity; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length], dx = r[0] - q[0], dy = r[1] - q[1], k = clamp(((x - q[0]) * dx + (y - q[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1); m = Math.min(m, Math.hypot(q[0] + dx * k - x, q[1] + dy * k - y)); } return m;
+}
 function drawMesh(m, P, cx, cy, t) {
   for (const pn of m.pans) { // du plus bas au plus haut, chaque pan avec ses murs : un toit bas ne cache plus la façade derrière lui
     for (const w of pn.walls || []) {
@@ -136,34 +139,40 @@ function drawGros(v, item) { // l'objet encombrant, posé dans la caisse du carg
 function drawCar1(v) {
   const L = v.l / 2, W = v.w / 2;
   ctx.save(); ctx.translate(v.x, v.y); ctx.rotate(v.a);
+  if (v.mods?.neon) for (const [e, a] of [[1.1, 0.16], [0.75, 0.28], [0.4, 0.5]]) { const al = ctx.globalAlpha; ctx.globalAlpha = al * a; ctx.fillStyle = v.mods.neon; ctx.beginPath(); ctx.roundRect(-L - e, -W - e, v.l + 2 * e, v.w + 2 * e, 0.5 + e); ctx.fill(); ctx.globalAlpha = al; }
+  if (v.flam) for (const y of v.type === 'moto' ? [0] : [-W * 0.5, W * 0.5]) for (const [c, k] of [['#ff7a1a', 1], ['#fff2a8', 0.5]]) { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(-L, y - 0.22 * k); ctx.lineTo(-L - (1.4 + Math.random()) * k, y); ctx.lineTo(-L, y + 0.22 * k); ctx.fill(); } // nitro
   if (v.type === 'bike') {
     const me = v === player.inV;
     if (me) { ctx.fillStyle = 'rgba(255,210,58,0.35)'; ctx.beginPath(); ctx.arc(0, 0, 1.6, 0, 7); ctx.fill(); ctx.strokeStyle = '#ffd23a'; ctx.lineWidth = 0.12; ctx.stroke(); }
     ctx.scale(1.4, 1.4); ctx.lineCap = 'round';
     if (v.m === 'cargo') { // caisse en bois devant, sa charge dedans, la roue avant au bout ; le reste du vélo recule
       ctx.strokeStyle = '#1b1b1d'; ctx.lineWidth = 0.18; ctx.beginPath(); ctx.moveTo(0.95, 0); ctx.lineTo(1.25, 0); ctx.stroke();
-      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0.18, -0.26, 0.95, 0.66); ctx.fillStyle = '#b98a55'; ctx.fillRect(0.1, -0.34, 0.95, 0.68); ctx.fillStyle = '#6b4a2c'; ctx.fillRect(0.16, -0.28, 0.83, 0.56);
+      ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0.18, -0.26, 0.95, 0.66); ctx.fillStyle = v.color; ctx.fillRect(0.1, -0.34, 0.95, 0.68); ctx.fillStyle = '#6b4a2c'; ctx.fillRect(0.16, -0.28, 0.83, 0.56);
       const rond = (x, y, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
-      if (v.charge === 'enfants') for (const [y, c] of [[-0.13, '#e8c42a'], [0.13, '#2f6fd2']]) { rond(0.45, y, 0.15, '#d8402f'); rond(0.5, y, 0.115, c); }
+      if (v.deux) { ctx.fillStyle = v.deux; ctx.beginPath(); ctx.ellipse(0.5, 0, 0.22, 0.27, 0, 0, 7); ctx.fill(); rond(0.55, 0, 0.17, '#e0b48c'); } // quelqu'un dans la caisse
+      else if (v.charge === 'enfants') for (const [y, c] of [[-0.13, '#e8c42a'], [0.13, '#2f6fd2']]) { rond(0.45, y, 0.15, '#d8402f'); rond(0.5, y, 0.115, c); }
       else if (v.charge === 'colis') for (const [x, y, s, c] of [[0.2, -0.24, 0.3, '#d6b483'], [0.54, -0.22, 0.4, '#c79a63'], [0.22, 0.08, 0.24, '#e9e4d8']]) { ctx.fillStyle = c; ctx.fillRect(x, y, s, Math.min(s, 0.46)); ctx.fillStyle = 'rgba(255,240,200,0.7)'; ctx.fillRect(x, y + s / 2 - 0.02, s, 0.05); }
       else if (v.charge === 'legumes') for (let i = 0; i < 9; i++) rond(0.27 + (i % 3) * 0.28, -0.17 + (i / 3 | 0) * 0.17, 0.11, ['#3ba55c', '#e07b28', '#d8402f', '#5fb04a'][i % 4]);
       else if (v.charge === 'chien') { ctx.fillStyle = '#8a5a34'; ctx.beginPath(); ctx.ellipse(0.48, 0, 0.26, 0.15, 0, 0, 7); ctx.fill(); rond(0.78, 0, 0.12, '#a06a3e'); rond(0.74, -0.12, 0.05, '#5a3820'); rond(0.74, 0.12, 0.05, '#5a3820'); rond(0.89, 0, 0.035, '#1b1b1d'); }
       ctx.translate(-0.5, 0);
     }
+    const duo = v.m === 'tandem'; if (duo) { ctx.translate(0.4, 0); ctx.strokeStyle = '#1b1b1d'; ctx.lineWidth = 0.18; ctx.beginPath(); ctx.moveTo(-1.75, 0); ctx.lineTo(-1.3, 0); ctx.stroke(); ctx.strokeStyle = v.color; ctx.lineWidth = 0.15; ctx.beginPath(); ctx.moveTo(-1.4, 0); ctx.lineTo(-0.5, 0); ctx.moveTo(-0.3, -0.3); ctx.lineTo(-0.3, 0.3); ctx.stroke(); ctx.fillStyle = '#26272b'; for (const x of [-0.2, -1.05]) { ctx.beginPath(); ctx.ellipse(x, 0, 0.17, 0.11, 0, 0, 7); ctx.fill(); } } // deuxième selle, deuxième guidon, roue arrière plus loin
     if (v.motif === 'remorque') { ctx.strokeStyle = '#555'; ctx.lineWidth = 0.06; ctx.beginPath(); ctx.moveTo(-0.9, 0); ctx.lineTo(-1.25, 0); ctx.stroke();
       ctx.fillStyle = '#1b1b1d'; ctx.fillRect(-1.8, -0.5, 0.3, 0.1); ctx.fillRect(-1.8, 0.4, 0.3, 0.1); ctx.fillStyle = v.motifCol; ctx.fillRect(-2.2, -0.42, 0.95, 0.84); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fillRect(-2.12, -0.34, 0.79, 0.68); }
     if (v.motif === 'panier') { ctx.fillStyle = v.motifCol; ctx.fillRect(0.68, -0.28, 0.42, 0.56); ctx.strokeStyle = '#5a3d22'; ctx.lineWidth = 0.05; ctx.strokeRect(0.68, -0.28, 0.42, 0.56); }
     if (v.motif === 'fanion') { ctx.strokeStyle = '#ddd'; ctx.lineWidth = 0.04; ctx.beginPath(); ctx.moveTo(-0.75, 0); ctx.lineTo(-1.5, -0.5); ctx.stroke(); ctx.fillStyle = v.motifCol; ctx.beginPath(); ctx.moveTo(-1.5, -0.5); ctx.lineTo(-1.2, -0.75); ctx.lineTo(-1.32, -0.38); ctx.fill(); }
-    ctx.strokeStyle = v.motif === 'fluo' ? v.motifCol : '#1b1b1d'; ctx.lineWidth = 0.18; ctx.beginPath(); ctx.moveTo(-0.9, 0); ctx.lineTo(-0.45, 0); if (v.m !== 'cargo') { ctx.moveTo(0.45, 0); ctx.lineTo(0.9, 0); } ctx.stroke();
+    ctx.strokeStyle = v.motif === 'fluo' ? v.motifCol : '#1b1b1d'; ctx.lineWidth = 0.18; ctx.beginPath(); if (!duo) { ctx.moveTo(-0.9, 0); ctx.lineTo(-0.45, 0); } if (v.m !== 'cargo') { ctx.moveTo(0.45, 0); ctx.lineTo(0.9, 0); } ctx.stroke();
     ctx.strokeStyle = v.color; ctx.lineWidth = 0.15; ctx.beginPath(); ctx.moveTo(-0.55, 0); ctx.lineTo(0.6, 0); ctx.moveTo(0.6, -0.34); ctx.lineTo(0.6, 0.34); ctx.stroke();
-    if (v.ai || me) { // cycliste avec casque
-      ctx.fillStyle = me ? '#ffcc00' : v.shirt ||= pick(['#3d6fb6', '#c8452f', '#3d8c4a', '#eee', '#7a4fb0']);
+    const cycliste = haut => { // avec casque
+      ctx.fillStyle = haut || (me ? monHaut() : v.shirt ||= pick(['#3d6fb6', '#c8452f', '#3d8c4a', '#eee', '#7a4fb0']));
       ctx.strokeStyle = '#222'; ctx.lineWidth = 0.05; ctx.beginPath(); ctx.ellipse(-0.1, 0, 0.26, 0.4, 0, 0, 7); ctx.fill(); ctx.stroke();
       const sh = ctx.fillStyle; ctx.beginPath(); ctx.moveTo(-0.08, -0.3); ctx.lineTo(0.56, -0.32); ctx.moveTo(-0.08, 0.3); ctx.lineTo(0.56, 0.32); // bras jusqu'au guidon
       ctx.lineWidth = 0.15; ctx.strokeStyle = '#222'; ctx.stroke(); ctx.lineWidth = 0.09; ctx.strokeStyle = sh; ctx.stroke();
       ctx.fillStyle = '#e0b48c'; ctx.beginPath(); ctx.arc(0.58, -0.32, 0.07, 0, 7); ctx.moveTo(0.65, 0.32); ctx.arc(0.58, 0.32, 0.07, 0, 7); ctx.fill(); // mains
-      ctx.fillStyle = me ? '#e8402f' : '#333'; ctx.beginPath(); ctx.arc(0.06, 0, 0.19, 0, 7); ctx.fill();
-    }
+      ctx.fillStyle = me && !haut ? '#e8402f' : '#333'; ctx.beginPath(); ctx.arc(0.06, 0, 0.19, 0, 7); ctx.fill();
+    };
+    if (v.ai || me || v.pris > performance.now() - 1000) cycliste();
+    if (duo && v.deux) { ctx.translate(-0.88, 0); cycliste(v.deux); }
     ctx.restore(); return;
   }
   if (v.type === 'moto') { // moto vue de dessus : roues, réservoir, pilote casqué penché sur le guidon
@@ -174,9 +183,22 @@ function drawCar1(v) {
     ctx.fillStyle = v.color; ctx.beginPath(); ctx.ellipse(0.1, 0, 0.6, 0.24, 0, 0, 7); ctx.fill(); // réservoir et selle
     ctx.fillStyle = '#26272b'; ctx.beginPath(); ctx.ellipse(-0.3, 0, 0.35, 0.18, 0, 0, 7); ctx.fill();
     ctx.strokeStyle = '#bfc3c7'; ctx.lineWidth = 0.07; ctx.beginPath(); ctx.moveTo(0.55, -0.42); ctx.lineTo(0.55, 0.42); ctx.stroke(); // guidon
-    ctx.fillStyle = me ? '#ffcc00' : v.shirt ||= pick(['#26272b', '#3d6fb6', '#7a4a2c', '#eee']); ctx.beginPath(); ctx.ellipse(-0.15, 0, 0.25, 0.38, 0, 0, 7); ctx.fill();
+    if (v.deux) { ctx.fillStyle = v.deux; ctx.beginPath(); ctx.ellipse(-0.6, 0, 0.23, 0.36, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#333'; ctx.beginPath(); ctx.arc(-0.5, 0, 0.19, 0, 7); ctx.fill(); }
+    ctx.fillStyle = me ? monHaut() : v.shirt ||= pick(['#26272b', '#3d6fb6', '#7a4a2c', '#eee']); ctx.beginPath(); ctx.ellipse(-0.15, 0, 0.25, 0.38, 0, 0, 7); ctx.fill();
     ctx.fillStyle = me ? '#e8402f' : '#1b1b1d'; ctx.beginPath(); ctx.arc(0.08, 0, 0.2, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(160,200,230,0.6)'; ctx.fillRect(0.18, -0.1, 0.08, 0.2); // casque, visière
     ctx.fillStyle = '#fff6b8'; ctx.fillRect(0.95, -0.08, 0.1, 0.16); ctx.fillStyle = '#c0282a'; ctx.fillRect(-1, -0.06, 0.06, 0.12);
+    ctx.restore(); return;
+  }
+  if (v.type === 'trottinette') { // plateau, deux roues, guidon ; la personne debout, les mains sur le guidon, pousse du pied
+    const me = v === player.inV, qui = me || v.pris > performance.now() - 1000, sp = Math.hypot(v.vx, v.vy); ctx.scale(1.4, 1.4);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.roundRect(-0.46, -0.04, 1, 0.24, 0.1); ctx.fill();
+    ctx.fillStyle = '#26272b'; ctx.fillRect(-0.58, -0.04, 0.2, 0.08); ctx.fillRect(0.4, -0.04, 0.2, 0.08);
+    ctx.fillStyle = v.color; ctx.beginPath(); ctx.roundRect(-0.44, -0.1, 0.8, 0.2, 0.08); ctx.fill(); ctx.fillRect(0.3, -0.04, 0.16, 0.08);
+    ctx.strokeStyle = '#d9dce0'; ctx.lineWidth = 0.07; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0.4, -0.3); ctx.lineTo(0.4, 0.3); ctx.stroke(); ctx.fillStyle = '#ffd23a'; for (const y of [-0.34, 0.24]) ctx.fillRect(0.35, y, 0.1, 0.1);
+    if (qui) { const haut = me ? monHaut() : '#4fc3f7', k = me && sp > 0.5 && sp < 9 && down('KeyW', 'ArrowUp') ? Math.sin(performance.now() / 130) : 0;
+      if (k) { ctx.fillStyle = '#2a2a30'; ctx.fillRect(-0.2 - k * 0.3, 0.16, 0.28, 0.14); }
+      ctx.strokeStyle = haut; ctx.lineWidth = 0.11; ctx.beginPath(); ctx.moveTo(-0.05, -0.24); ctx.lineTo(0.36, -0.26); ctx.moveTo(-0.05, 0.24); ctx.lineTo(0.36, 0.26); ctx.stroke();
+      ctx.fillStyle = haut; ctx.beginPath(); ctx.ellipse(-0.08, 0, 0.2, 0.32, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#e8402f'; ctx.beginPath(); ctx.arc(-0.03, 0, 0.17, 0, 7); ctx.fill(); }
     ctx.restore(); return;
   }
   if (v.type === 'skate') { // planche, roues, et le joueur de profil, qui pousse du pied quand il accélère
@@ -187,8 +209,8 @@ function drawCar1(v) {
     ctx.fillStyle = '#ffd23a'; ctx.beginPath(); ctx.moveTo(0.1, -0.08); ctx.lineTo(-0.08, 0.02); ctx.lineTo(0, 0.02); ctx.lineTo(-0.06, 0.09); ctx.lineTo(0.12, -0.01); ctx.lineTo(0.03, -0.01); ctx.fill(); // éclair
     if (me) { const k = sp > 0.5 && sp < 9 && down('KeyW', 'ArrowUp') ? Math.sin(performance.now() / 130) : 0;
       if (k) { ctx.fillStyle = '#2a2a30'; ctx.fillRect(-0.15 - k * 0.3, 0.2, 0.28, 0.14); }
-      ctx.strokeStyle = '#ffcc00'; ctx.lineWidth = 0.12; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-0.5, -0.06 + k * 0.05); ctx.lineTo(0.5, 0.06 - k * 0.05); ctx.stroke();
-      ctx.fillStyle = '#ffcc00'; ctx.beginPath(); ctx.ellipse(0, 0, 0.34, 0.22, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#e8402f'; ctx.beginPath(); ctx.arc(0.04, 0, 0.18, 0, 7); ctx.fill(); }
+      ctx.strokeStyle = monHaut(); ctx.lineWidth = 0.12; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-0.5, -0.06 + k * 0.05); ctx.lineTo(0.5, 0.06 - k * 0.05); ctx.stroke();
+      ctx.fillStyle = monHaut(); ctx.beginPath(); ctx.ellipse(0, 0, 0.34, 0.22, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#e8402f'; ctx.beginPath(); ctx.arc(0.04, 0, 0.18, 0, 7); ctx.fill(); }
     ctx.restore(); return;
   }
   if (v.type === 'boat') {
@@ -235,6 +257,7 @@ function drawCar1(v) {
   ctx.fillStyle = '#fff6b8'; ctx.fillRect(L - 0.2, -W + 0.15, 0.2, 0.42); ctx.fillRect(L - 0.2, W - 0.57, 0.2, 0.42); // phares
   ctx.fillStyle = '#c0282a'; ctx.fillRect(-L, -W + 0.15, 0.14, 0.4); ctx.fillRect(-L, W - 0.55, 0.14, 0.4);
   if (m !== 'bus') { ctx.fillStyle = shade(v.color, 0.6); ctx.fillRect(L * 0.28, -W - 0.14, 0.22, 0.16); ctx.fillRect(L * 0.28, W - 0.02, 0.22, 0.16); } // rétros
+  if (v.mods?.aileron) { ctx.fillStyle = '#1b1b1d'; ctx.fillRect(-L + 0.1, -W * 0.6, 0.25, 0.12); ctx.fillRect(-L + 0.1, W * 0.6 - 0.12, 0.25, 0.12); ctx.fillStyle = shade(v.color, 0.6); ctx.fillRect(-L - 0.28, -W * 0.98, 0.42, W * 1.96); ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fillRect(-L - 0.28, -W * 0.98, 0.1, W * 1.96); }
   if (v.m === 'police' || v.m === 'ambulance' || v.m === 'pompiers' || v.m === 'poste') { // livrées des services
     const k = v.m === 'police' ? ['#1f4fa8', '#f2c230'] : v.m === 'ambulance' ? ['#2e9e4f', '#f2c230'] : null, q = 0.42;
     if (k) for (const sy of [-W + 0.02, W - 0.3]) for (let x = -L + 0.1, i = 0; x < L - 0.6; x += q, i++) { ctx.fillStyle = k[i % 2]; ctx.fillRect(x, sy, q, 0.28); } // damier rétroréfléchissant
@@ -276,6 +299,8 @@ function drawMotif(v, L, W) {
   else if (v.motif === 'eclair') { ctx.lineWidth = 0.22; for (const sy of [-1, 1]) { ctx.beginPath(); ctx.moveTo(L * 0.9, sy * W * 0.7); ctx.lineTo(L * 0.2, sy * W * 0.45); ctx.lineTo(-L * 0.1, sy * W * 0.8); ctx.lineTo(-L * 0.9, sy * W * 0.5); ctx.stroke(); } }
 }
 const bavards = []; // autres gens qui ont droit à une bulle
+const monHaut = () => (typeof monEquipe !== 'undefined' && monEquipe) || tenue.haut || '#ffcc00'; // tenue : boutique.js
+function drawMoi() { if (player.avec) return; /* passager·ère : dessiné·e dans le véhicule */ drawPerson(player.x, player.y, player.a, monHaut(), '#f1c9a5', player.down > 0, player.step || 0); if (!(player.down > 0)) dessinerCoiffe(player.x, player.y, player.a, tenue.chapeau, tenue.cheveux); }
 function drawPerson(x, y, a, shirt, skin, fallen, step) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(a);
   if (fallen) { ctx.fillStyle = shirt; ctx.fillRect(-0.7, -0.28, 1.1, 0.56); ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(0.6, 0, 0.24, 0, 7); ctx.fill(); ctx.restore(); return; }
@@ -392,7 +417,7 @@ function render() {
     const tb = mission?.match && mission.from; // ping-pong : gros plan, la table au centre
     cam.x += ((tb ? tb.x : player.x + (v ? v.vx * 0.7 : 0)) - cam.x) * 0.1;
     cam.y += ((tb ? tb.y : player.y + (v ? v.vy * 0.7 : 0)) - cam.y) * 0.1;
-    zCible = tb ? Math.min(innerWidth, innerHeight) / 4.8 : garageDiv ? (v?.type === 'bike' ? 24 : 22) : v ? (leger(v) ? 15 : 11) - (opts.zoomVitesse ? Math.min(sp, 28) * (v.type === 'bike' ? 0.22 : 0.17) : 0) : 15;
+    zCible = tb ? Math.min(innerWidth, innerHeight) / 4.8 : garageDiv ? garageDiv.zoom || (v?.type === 'bike' ? 24 : 22) : player.avec ? 11 : v ? (leger(v) ? 15 : 11) - (opts.zoomVitesse ? Math.min(sp, 28) * (v.type === 'bike' ? 0.22 : 0.17) : 0) : 15;
     if (epure) zCible *= epure.zoom;
     cam.z += (zCible - cam.z) * (tb || garageDiv || cam.z > 30 ? 0.08 : 0.04);
   }
@@ -457,6 +482,7 @@ function render() {
       const [ax, ay] = P(x + 1.5, y, 2.4), [bx, by] = P(x + 4.5, y - 1, 3.5), [qx, qy] = P(x + 6, y - 0.5, 0.5);
       ctx.strokeStyle = '#d99a0b'; ctx.lineWidth = 0.45; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(qx, qy); ctx.stroke(); }
   }
+  for (const b of BENNES) if (b.x > x0 && b.x < x1 && b.y > y0 && b.y < y1) { drawBox(P, b.x, b.y, b.l, b.w, 0, b.h, b.col, b.dans ? shade(b.col, 0.7) : shade(b.col, 1.08), cx, cy, b.a); if (b.dans) drawBox(P, b.x, b.y, b.l - 0.5, b.w - 0.5, b.h, b.h, b.dans, b.dans, cx, cy, b.a); } // déchèterie
   if (MARCHE) { const [kx, ky] = MARCHE.at(MARCHE.U1 - 10, (MARCHE.V0 + MARCHE.V1) / 2), ka = Math.atan2(MARCHE.u[1], MARCHE.u[0]);
     if (kx > x0 && kx < x1 && ky > y0 && ky < y1) drawBox(P, kx, ky, 4, 4, 0, 3.2, '#e9e6df', '#8f8a80', cx, cy, ka); // kiosque du bosquet
     for (const e of MARCHE.engins) if (e.x > x0 && e.x < x1 && e.y > y0 && e.y < y1) drawEngin(e, P, cx, cy); }
@@ -493,7 +519,7 @@ function render() {
     ctx.strokeStyle = '#e6f3fb'; ctx.lineWidth = 0.09; for (const k of [0, 0.5]) { const q = (t * 1.2 + k + (p.x % 1)) % 1; ctx.globalAlpha = 0.7 * (1 - q); ctx.beginPath(); ctx.ellipse(p.x, p.y, 0.4 + q * 1.3, 0.3 + q * 1, p.a || 0, 0, 7); ctx.stroke(); }
     ctx.fillStyle = '#fff'; for (let i = 0; i < 4; i++) { const a = t * 7 + i * 1.7 + p.x, r = 0.45 + 0.25 * Math.sin(t * 9 + i); ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 0.06, 0, 7); ctx.fill(); }
     ctx.globalAlpha = 1; }
-  if (!v && !dessus(player)) drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0);
+  if (!v && !dessus(player)) drawMoi();
   const fantomes = ok => { for (const o of vehicles) if (o !== v && o.type !== 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10 && ok(o)) drawCar(o);
     for (const p of peds) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1 && ok(p)) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, p.down > 0, t * p.sp * 2); };
   // souterrains et ponts du train : le sol est redessiné par-dessus ce qui passe dessous, puis on dessine ce qui roule ou marche au-dessus
@@ -501,11 +527,13 @@ function render() {
   if (couvreVu) { ctx.save(); ctx.clip(couvreVu); solVu(S.b);
     if (player.sous) { ctx.lineCap = 'butt'; ctx.strokeStyle = 'rgba(20,18,26,0.16)'; for (const [, w, p] of GROUND.ug) { ctx.lineWidth = +w; ctx.stroke(p); } } // on devine la route quand on est dedans
     ctx.globalAlpha = 0.15; fantomes(e => !dessus(e)); ctx.restore(); } // comme sous un arbre : on devine qui passe dessous
-  const moiDessous = () => { ctx.globalAlpha = player.voile ?? 0.3; if (v) drawCar(v); else drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0); ctx.globalAlpha = 1; };
+  const moiDessous = () => { ctx.globalAlpha = player.voile ?? 0.3; if (v) drawCar(v); else drawMoi(); ctx.globalAlpha = 1; };
   if (player.sous) moiDessous(); // sous terre : notre silhouette passe sous ce qui roule au-dessus
   for (const p of peds) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1 && dessus(p)) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, p.down > 0, t * p.sp * 2);
   for (const o of vehicles) if (o.type !== 'boat' && o.x > x0 - 10 && o.x < x1 + 10 && o.y > y0 - 10 && o.y < y1 + 10 && dessus(o)) drawCar(o);
-  if (!v && dessus(player)) drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0);
+  if (!v && dessus(player)) drawMoi();
+  if (typeof dessinerJeux === 'function') dessinerJeux(x0, x1, y0, y1); // buts, balle, arrivée (jeux.js)
+  if (typeof dessinerBornes === 'function') dessinerBornes(x0, x1, y0, y1); // écriteaux des modes (modes.js)
   ctx.lineCap = 'round';
   const trainsVus = drawTrains(x0, x1, y0, y1);
   // arbres : couronne en hauteur (fausse perspective), ombre décalée ; peints entre les petits bâtiments (édicules, cabanons) et les grands
@@ -516,8 +544,9 @@ function render() {
     ctx.fillStyle = '#3f7a35'; ctx.beginPath(); ctx.arc(tx, ty, r * k, 0, 7); ctx.fill();
     ctx.fillStyle = '#5a9a45'; ctx.beginPath(); ctx.arc(tx - r * k * 0.25, ty - r * k * 0.3, r * k * 0.6, 0, 7); ctx.fill();
   } };
-  // bâtiments : murs vus en perspective puis toit, du plus loin au plus près
-  vis.sort((a, b) => Math.hypot(b.cx - cx, b.cy - cy) - Math.hypot(a.cx - cx, a.cy - cy));
+  // bâtiments : murs vus en perspective puis toit, du plus loin au plus près ; distance à la façade la plus proche (par le centre, les maisons longues et mitoyennes passaient l'une sur l'autre)
+  for (const b of vis) b.loin = distFacade(b.p, cx, cy);
+  vis.sort((a, b) => b.loin - a.loin);
   for (const b of [...vis.filter(b => b.h < 9), null, ...vis.filter(b => b.h >= 9)]) { // null : les arbres
     if (!b) { ctx.globalAlpha = 1; drawTrees(); continue; }
     ctx.globalAlpha = 1;
@@ -534,7 +563,7 @@ function render() {
     ctx.strokeStyle = b.rim; ctx.lineWidth = 0.35; ctx.stroke();
     if (b.holes) drawHoles(b, P);
   }
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = 1; for (const b of vis) b.dessus?.(P, cx, cy, t); // ce qui est posé sur un toit n'est jamais caché par celui du voisin
 
   ctx.globalAlpha = 0.15; fantomes(e => !e.sous && underBuilding(e.x, e.y)); ctx.globalAlpha = 1; // comme sous un tunnel : on devine qui passe sous les immeubles
   const dedans = !player.sous && underBuilding(player.x, player.y);
@@ -543,7 +572,7 @@ function render() {
   // silhouette du joueur par-dessus les toits, pour ne jamais le perdre dans les ruelles
   const sousArbre = M.trees.some(([x, y, r]) => Math.abs(x - player.x) < r && Math.abs(y - player.y) < r && Math.hypot(x - player.x, y - player.y) < r);
   player.voile = (player.voile ?? 0.45) + ((sousArbre ? 0.15 : player.sous || dedans ? 0.3 : 0.45) - (player.voile ?? 0.45)) * 0.08; ctx.globalAlpha = player.voile; // fondu, pas de saut // sous les feuillages, à peine deviné
-  if (!player.sous) { if (v) drawCar(v); else drawPerson(player.x, player.y, player.a, '#ffcc00', '#f1c9a5', player.down > 0, player.step || 0); }
+  if (!player.sous) { if (v) drawCar(v); else drawMoi(); }
   ctx.globalAlpha = 1;
   if (mission instanceof Incendie) { const f = mission.to, t = performance.now() / 1000, [fx, fy] = P(f.x, f.y, 9), k = mission.arrose ? Math.max(0.2, 1 - mission.eau / 4) : 1; // flammes sur le toit, fumée qui monte ; elles baissent quand on arrose
     if (mission.arrose && v) { ctx.strokeStyle = 'rgba(120,190,255,0.8)'; ctx.lineWidth = 0.5; ctx.setLineDash([0.8, 0.5]); ctx.lineDashOffset = -t * 12; ctx.beginPath(); ctx.moveTo(v.x, v.y); ctx.quadraticCurveTo((v.x + fx) / 2, (v.y + fy) / 2 - 6, fx, fy); ctx.stroke(); ctx.setLineDash([]); }
@@ -552,12 +581,12 @@ function render() {
       ctx.fillStyle = i % 3 ? '#ff7a1a' : '#ffd23a'; ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.arc(fx + ox, fy + oy, r, 0, 7); ctx.fill(); } ctx.globalAlpha = player.voile; }
   if (typeof dessinerJoueurs === 'function') dessinerJoueurs(); // multijoueur (multi.js)
   ctx.globalAlpha = 1;
-  for (const p of peds) if ((p.fixed || p.hail) && !p.down && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) drawPerson(p.x, p.y, p.a, p.shirt, p.skin, false, 0);
+  for (const p of peds) if ((p.fixed || p.hail) && !p.down && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) { drawPerson(p.x, p.y, p.a, p.shirt, p.skin, false, 0); if (p.cheveux) dessinerCoiffe(p.x, p.y, p.a, '', p.cheveux); }
   if (nuitFixe ?? opts.nuit) night(cx, cy, x0, x1, y0, y1, P, H, vis);
   // ---- écran : enseignes, bulles, interface ----
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (mission?.match) { const m = mission.match; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 54px system-ui'; ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.fillStyle = '#fff'; // score en grand
-    const yy = innerHeight * 0.24; ctx.strokeText(`${m.me} – ${m.op}`, innerWidth / 2, yy); ctx.fillText(`${m.me} – ${m.op}`, innerWidth / 2, yy); ctx.font = 'bold 15px system-ui'; ctx.lineWidth = 4; ctx.strokeText('toi – l’autre', innerWidth / 2, yy + 38); ctx.fillText('toi – l’autre', innerWidth / 2, yy + 38); }
+    const yy = innerHeight * 0.24; ctx.strokeText(`${m.me} – ${m.op}`, innerWidth / 2, yy); ctx.fillText(`${m.me} – ${m.op}`, innerWidth / 2, yy); ctx.font = 'bold 15px system-ui'; ctx.lineWidth = 4; const qui = `toi – ${m.nom || 'l’autre'}`; ctx.strokeText(qui, innerWidth / 2, yy + 38); ctx.fillText(qui, innerWidth / 2, yy + 38); }
   let W = innerWidth, Hs = innerHeight; const toS = (x, y) => { const c = Math.cos(cam.r), s = Math.sin(cam.r), dx = x - cx, dy = y - cy; return [(dx * c - dy * s) * cam.z + innerWidth / 2, (dx * s + dy * c) * cam.z + innerHeight / 2]; };
   const lift = (x, y, h) => { const k = H / (H - h); return toS(cx + (x - cx) * k, cy + (y - cy) * k); };
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -575,11 +604,14 @@ function render() {
   const moi = [...vehicles.filter(o => o.tutT > 0).map(o => ({ x: o.x, y: o.y - 2, say: o.type === 'bike' ? 'Dring dring !' : 'Tut-tut !', sayT: 1 })), ...(player.sayT > 0 ? [{ x: (v || player).x, y: (v || player).y - 4, say: player.say, sayT: player.sayT }] : [])];
   const gros = epure?.gros || 1; // projeté : bulles plus grandes si on veut
   for (const p of [...peds, ...bavards, ...clients, ...moi]) if (p.sayT > 0 && (!epure || epure.bulles || p.cortege) && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) {
-    let [sx, sy] = toS(p.x, p.y); if (gros > 1) { ctx.save(); ctx.translate(sx, sy); ctx.scale(gros, gros); sx = sy = 0; } ctx.font = 'bold 13px system-ui'; const ls = wrap(p.say, 230), w = Math.max(...ls.map(l => ctx.measureText(l).width)) + 14, h = 6 + ls.length * 16;
+    let [sx, sy] = p.haut ? lift(p.x, p.y, p.haut) : toS(p.x, p.y); if (p.haut) sy -= 1.2 * cam.z; if (gros > 1) { ctx.save(); ctx.translate(sx, sy); ctx.scale(gros, gros); sx = sy = 0; } ctx.font = 'bold 13px system-ui'; const ls = wrap(p.say, 230), w = Math.max(...ls.map(l => ctx.measureText(l).width)) + 14, h = 6 + ls.length * 16;
+    if (p.haut && gros === 1) { sx = clamp(sx, w / 2 + 8, innerWidth - w / 2 - 8); sy = clamp(sy, h + 90, innerHeight - 8); } // sur un toit au bord de l'écran : la bulle reste lisible
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(sx - w / 2, sy - 14 - h, w, h, 8); ctx.fill();
     ctx.beginPath(); ctx.moveTo(sx - 4, sy - 15); ctx.lineTo(sx, sy - 8); ctx.lineTo(sx + 4, sy - 15); ctx.fill();
     ctx.fillStyle = '#111'; ls.forEach((l, i) => ctx.fillText(l, sx, sy - 14 - h + 11 + i * 16)); if (gros > 1) ctx.restore();
   }
+  if (!epure && !ex.on && !mission?.match && typeof flechesJoueurs === 'function') flechesJoueurs(toS); // les autres hors de l'écran (multi.js)
+  if (typeof jeuxEcran === 'function') jeuxEcran(); // compte à rebours, classement (jeux.js)
   // flèche vers la cible
   if (tg && !hideTg()) {
     const [px, py] = toS(player.x, player.y), a = Math.atan2(tg.ty - player.y, tg.tx - player.x) + cam.r, d = Math.hypot(tg.tx - player.x, tg.ty - player.y);
@@ -600,14 +632,15 @@ function render() {
   box(12, 12, 230, 62);
   ctx.fillStyle = '#ffd23a'; ctx.font = 'bold 20px system-ui'; ctx.fillText(`${money} CHF`, 24, 20);
   if (typeof profilOk !== 'undefined' && profilOk) { ctx.fillStyle = '#9fe0ff'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'right'; ctx.fillText(`👤 ${nomEnLigne()}`, 232, 24); ctx.textAlign = 'left'; } // profil en ligne connecté
+  if (v?.T?.nitro) { ctx.fillStyle = '#333'; ctx.fillRect(24, 66, 206, 4); ctx.fillStyle = v.flam ? '#ff7a1a' : '#4fc3f7'; ctx.fillRect(24, 66, 206 * clamp(v.nit ?? 1, 0, 1), 4); } // réserve de nitro
   ctx.fillStyle = '#ddd'; ctx.font = '13px system-ui';
-  ctx.fillText(v ? `${v.type === 'boat' ? 'Bateau' : v.type === 'bus' ? 'Bus' : v.type === 'bike' ? (v.m === 'cargo' ? 'Vélo cargo' : 'Vélo') : TYPES[v.type].hud || 'Voiture'} · ${Math.round(sp * 3.6)} km/h` : 'À pied', 24, 48);
+  ctx.fillText(v ? `${v.type === 'boat' ? 'Bateau' : v.type === 'bus' ? 'Bus' : v.type === 'bike' ? (v.m === 'cargo' ? 'Vélo cargo' : 'Vélo') : TYPES[v.type].hud || 'Voiture'} · ${Math.round(sp * 3.6)} km/h` : (player.avec ? 'À bord' : 'À pied'), 24, 48);
   ctx.textAlign = 'right'; ctx.fillText(`${deliveries} livraison${deliveries > 1 ? 's' : ''}`, 232, 48); ctx.textAlign = 'left';
   if (!TOUCH) { let kx = 14, ky = 80; ctx.globalAlpha = 0.75; ctx.textBaseline = 'middle'; // touches utiles, discrètes sous le compteur : 1re ligne fixe, 2e selon la situation
-    const aide = [['H', 'menu'], ['M', 'carte'], ['C', 'explorer'], null, ['E', v ? 'descendre' : 'monter'], ...(v ? [...(v.type !== 'boat' ? [['Q', leger(v) ? 'sonnette' : 'klaxon']] : []), ['Espace', 'frein']] : [['Maj', 'courir']]), ...(opts.skate && (!v || v.type === 'skate') ? [['K', v ? 'ranger' : 'planche']] : [])];
+    const aide = [['H', 'menu'], ['M', 'carte'], ['C', 'explorer'], null, ['E', v || player.avec ? 'descendre' : 'monter'], ...(v ? [...(v.type !== 'boat' ? [['Q', leger(v) ? 'sonnette' : 'klaxon']] : []), ['Espace', 'frein'], ...(v.type === 'charrette' ? [['Maj', 'courir']] : []), ...(v.T?.nitro ? [['Maj', 'nitro']] : [])] : [['Maj', 'courir']]), ...(v?.m === 'cargo' ? [['T', 'tournées']] : []), ...(bon.n && mission instanceof Livraison ? [['B', `bon (${bon.n})`]] : []), ...(garageNear || !v && boutiqueNear() ? [['G', garageNear ? 'garage' : 'boutique']] : []), ...(opts.skate && (!v || v.type === 'skate') ? [['K', v ? 'ranger' : 'planche']] : [])];
     if (v?.m === 'pompiers') aide.push(['R', 'au feu']);
-    const pad = [...(navigator.getGamepads?.() || [])].some(Boolean), PADK = { H: 'Options', M: 'pavé', C: 'Share', E: '△', Q: 'R3', Espace: 'R1', Maj: 'L3', K: '▢', R: '○' }; // manette branchée : ses boutons à la place des touches
-    for (const a of aide) { if (!a) { kx = 14; ky += 24; continue; } const k = pad ? PADK[a[0]] : a[0], l = a[1]; ctx.font = 'bold 12px system-ui'; const kw = Math.max(19, ctx.measureText(k).width + 10); ctx.fillStyle = 'rgba(18,20,26,0.75)'; ctx.beginPath(); ctx.roundRect(kx, ky, kw, 19, 4); ctx.fill(); ctx.fillStyle = '#ffd23a'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(k, kx + kw / 2, ky + 10);
+    const pad = [...(navigator.getGamepads?.() || [])].some(Boolean), PADK = { H: 'Options', M: 'pavé', C: 'Share', E: '△', Q: 'R3', Espace: 'R1', Maj: 'L3', K: '▢', R: '○', G: '○' }; // manette branchée : ses boutons à la place des touches
+    for (const a of aide) { if (!a) { kx = 14; ky += 24; continue; } const k = pad ? PADK[a[0]] : a[0], l = a[1]; const kw = (pad ? boutonPad : toucheClavier)(ctx, k, kx, ky + 10);
       ctx.textAlign = 'left'; ctx.font = 'bold 12px system-ui'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.strokeText(l, kx + kw + 5, ky + 10); ctx.fillStyle = '#fff'; ctx.fillText(l, kx + kw + 5, ky + 10); kx += kw + 15 + ctx.measureText(l).width; }
     ctx.globalAlpha = 1; ctx.textBaseline = 'top'; }
   const PORT = TOUCH && W < Hs; ctx.save(); if (PORT) ctx.translate(0, 138); // téléphone debout : mission et notifs sous le compteur
@@ -616,12 +649,12 @@ function render() {
     const tp = mission.stage ? mission.to : mission.from, col = mission.stage ? '#38d16a' : '#ffd23a';
     const txt = mission.txt[mission.stage], adr = mission.envie && !mission.hint ? mission.chaud() : [tp.a, tp.lieu].filter(Boolean).join(' · ');
     ctx.font = 'bold 15px system-ui'; const t1 = ctx.measureText(txt).width; ctx.font = '13px system-ui';
-    const w = Math.min(W - (PORT ? 24 : 280), Math.max(t1, ctx.measureText(adr).width) + 74), h = 42 + (mission.stage && !mission.match ? 20 : 0), bx = W / 2 - w / 2;
+    const w = Math.min(W - (PORT ? 24 : 280), Math.max(t1, ctx.measureText(adr).width) + 74), h = 42 + (mission.stage && !mission.match && !mission.sansChrono ? 20 : 0), bx = W / 2 - w / 2;
     box(bx, 12, w, h); drawBlip(tp, bx + 24, 12 + h / 2, 30);
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     ctx.fillStyle = col; ctx.font = 'bold 15px system-ui'; ctx.fillText(txt, bx + 48, 23, w - 60);
     ctx.fillStyle = '#d5d8de'; ctx.font = '13px system-ui'; ctx.fillText(adr ? '📍 ' + adr : '', bx + 48, 42, w - 60);
-    if (mission.stage && !mission.match) { ctx.font = 'bold 14px system-ui'; ctx.fillStyle = mission.time < 10 ? '#ff5a4a' : '#fff'; ctx.fillText(`${mission.time > 1e6 ? '🌤 balade' : `⏱ ${Math.ceil(mission.time)} s`}${{ casse: '  ·  fragile', presse: '  ·  pressé', vivant: '  ·  vivant', gros: '  ·  encombrant' }[mission.kind] || ''}`, bx + 48, 61);
+    if (mission.stage && !mission.match && !mission.sansChrono) { ctx.font = 'bold 14px system-ui'; ctx.fillStyle = mission.time < 10 ? '#ff5a4a' : '#fff'; ctx.fillText(`${mission.time > 1e6 ? '🌤 balade' : `⏱ ${Math.ceil(mission.time)} s`}${{ casse: '  ·  fragile', presse: '  ·  pressé', vivant: '  ·  vivant', gros: '  ·  encombrant' }[mission.kind] || ''}`, bx + 48, 61);
       if (mission.kind === 'renverse') { // jauge : ce qui reste dans le récipient
         const gx = bx + 150, l = Math.max(0, mission.lvl) / 100; ctx.fillStyle = '#333'; ctx.fillRect(gx, 56, 100, 10);
         ctx.fillStyle = l > 0.5 ? '#38d16a' : l > 0.25 ? '#ffd23a' : '#ff5a4a'; ctx.fillRect(gx, 56, 100 * l, 10);
@@ -634,7 +667,7 @@ function render() {
     ctx.font = 'bold 14px system-ui'; const lines = wrap(n.t, nw - 66), nh = 30 + lines.length * 18;
     ctx.globalAlpha = a; ctx.save(); ctx.translate(0, (slide - 1) * 30);
     ctx.fillStyle = 'rgba(245,245,247,0.96)'; ctx.beginPath(); ctx.roundRect(nx, ny, nw, nh, 14); ctx.fill();
-    ctx.drawImage(blip({ 'Police Riviera': 'police', 'Taxi Charlot': 'taxi', 'Hubert Mange': 'restaurant', 'Ding Dông': 'shop', 'Ping-pong': 'ping-pong' }[n.from] || 'bicycle', { 'Police Riviera': '#27408b', 'Taxi Charlot': '#e0a800', 'Hubert Mange': '#e5533d', 'Ding Dông': '#2f7fd8', 'Ping-pong': '#1f8a5b' }[n.from] || '#ff8a1f', Math.round(34 * dpr)), nx + 11, ny + 11, 34, 34);
+    ctx.drawImage(blip({ 'Police Riviera': 'police', 'Taxi Charlot': 'taxi', 'Hubert Mange': 'restaurant', 'Ding Dông': 'shop', 'Ping-pong': 'ping-pong', Garage: 'car', Boutique: 'gift' }[n.from] || 'bicycle', { 'Police Riviera': '#27408b', 'Taxi Charlot': '#e0a800', 'Hubert Mange': '#e5533d', 'Ding Dông': '#2f7fd8', 'Ping-pong': '#1f8a5b', Garage: '#5a6474', Boutique: '#b0408a' }[n.from] || '#ff8a1f', Math.round(34 * dpr)), nx + 11, ny + 11, 34, 34);
     ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = '#777'; ctx.font = '11px system-ui';
     ctx.fillText(`${n.from.toUpperCase()} · ${n.age < 3 ? 'maintenant' : 'il y a ' + Math.round(n.age) + ' s'}`, nx + 54, ny + 9);
     ctx.fillStyle = '#111'; ctx.font = 'bold 14px system-ui'; lines.forEach((l, i) => ctx.fillText(l, nx + 54, ny + 25 + i * 18));
@@ -660,6 +693,18 @@ function render() {
   if (tc) tc.style.display = showHelp ? 'none' : '', tc.dataset.ex = ex.on ? 1 : '', tc.dataset.ep = epure ? 1 : '';
   if (paused === true && !showHelp) { box(W / 2 - 80, Hs / 2 - 25, 160, 50); ctx.fillStyle = '#fff'; ctx.font = 'bold 22px system-ui'; ctx.textAlign = 'center'; ctx.fillText('Pause', W / 2, Hs / 2 - 12); ctx.textAlign = 'left'; }
 }
+// deux dessins bien différents : touche de clavier (carrée, claire, en relief) et bouton de manette (rond ou pastille sombre, couleur PlayStation) ; x = bord gauche, y = milieu ; rendent la largeur
+function toucheClavier(c, t, x, y) {
+  c.font = 'bold 12px system-ui'; const w = Math.max(20, c.measureText(t).width + 11);
+  c.fillStyle = '#8d929c'; c.beginPath(); c.roundRect(x, y - 9, w, 20, 4); c.fill(); c.fillStyle = '#f6f5f0'; c.beginPath(); c.roundRect(x, y - 10, w, 18, 4); c.fill();
+  c.fillStyle = '#1b1d22'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x + w / 2, y - 0.5); c.textAlign = 'left'; return w;
+}
+const PADCOL = { '△': '#5ad1b0', '○': '#ff7a5c', '✕': '#8fb4ff', '▢': '#f09ad0' };
+function boutonPad(c, t, x, y) {
+  c.font = 'bold 12px system-ui'; const w = PADCOL[t] ? 21 : c.measureText(t).width + 16;
+  c.fillStyle = '#15171c'; c.strokeStyle = PADCOL[t] || '#9aa3b5'; c.lineWidth = 1.6; c.beginPath(); c.roundRect(x, y - 10, w, 21, 10.5); c.fill(); c.stroke();
+  c.fillStyle = PADCOL[t] || '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x + w / 2, y + 1); c.textAlign = 'left'; return w;
+}
 function box(x, y, w, h) { ctx.fillStyle = 'rgba(18,20,26,0.78)'; ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); }
 function minimap(x, y, s, tg) {
   const R = 180; // mètres de chaque côté
@@ -679,34 +724,59 @@ function minimap(x, y, s, tg) {
     ctx.fillStyle = mission.stage ? '#38d16a' : '#ffd23a'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(tx, ty, 5, 0, 7); ctx.fill(); ctx.stroke();
   }
+  if (typeof JOUEURS !== 'undefined') for (const j of JOUEURS.values()) pointJoueur(j, clamp(x + s / 2 + (j.gx - player.x) * k, x + 7, x + s - 7), clamp(y + s / 2 + (j.gy - player.y) * k, y + 7, y + s - 7), 5); // les autres : au bord s'ils sont plus loin
   ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, 4, 0, 7); ctx.fill(); ctx.stroke();
   ctx.restore();
   ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.roundRect(x, y, s, s, 10); ctx.stroke();
 }
-// noms de rues pour la grande carte : le plus long tronçon de chaque rue
+// noms de rues pour la grande carte : sur le plus long tronçon de chaque rue ; L = longueur totale de la rue
 const streetLabels = new Map();
 for (const r of M.roads) if (r.n) for (let i = 1; i < r.p.length; i++) {
   const [ax, ay] = xy(r.p[i - 1]), [bx, by] = xy(r.p[i]), l = Math.hypot(bx - ax, by - ay);
+  if (ax < 0 || ay < 0 || ax > GW || ay > GH || bx < 0 || by < 0 || bx > GW || by > GH) continue;
   let a = Math.atan2(by - ay, bx - ax); if (Math.abs(a) > Math.PI / 2) a += Math.PI;
-  if (l > 25 && (!streetLabels.has(r.n) || streetLabels.get(r.n).l < l) && ax > 0 && ay > 0 && ax < GW && ay < GH) streetLabels.set(r.n, { x: (ax + bx) / 2, y: (ay + by) / 2, a, l });
+  const o = streetLabels.get(r.n) || { n: r.n, l: 0, L: 0 }; o.L += l; if (l > o.l) Object.assign(o, { x: (ax + bx) / 2, y: (ay + by) / 2, a, l }); streetLabels.set(r.n, o);
+}
+const rues = [...streetLabels.values()].sort((a, b) => b.L - a.L); // les plus longues d'abord
+function nomsPlaces(k, ox, oy, W, H, larg) { // noms qui tiennent : rue assez longue à l'écran, et pas de chevauchement
+  const pris = [], out = [];
+  for (const r of rues) { const w = larg(r), x = ox + r.x * k, y = oy + r.y * k; if (r.L * k < w * 1.15 || x < -w || y < -w || x > W + w || y > H + w) continue;
+    const c = Math.abs(Math.cos(r.a)), s = Math.abs(Math.sin(r.a)), hw = (w * c + 12 * s) / 2 + 9, hh = (w * s + 12 * c) / 2 + 9; // rectangle droit autour du nom penché
+    if (pris.some(q => Math.abs(q[0] - x) < q[2] + hw && Math.abs(q[1] - y) < q[3] + hh)) continue;
+    pris.push([x, y, hw, hh]); out.push([r, x, y]); }
+  return out;
+}
+const carte = { z: 1, x: GW / 2, y: GH / 2 }, carteK = () => Math.min(innerWidth, innerHeight) * 0.9 / Math.max(GW, GH) * carte.z; // z = 1 : toute la ville
+function carteCadre() { carte.x = clamp(carte.x, 0, GW); carte.y = clamp(carte.y, 0, GH); }
+function carteOuvre() { showMap = !showMap; Object.assign(carte, { z: 3, x: player.x, y: player.y }); } // ouverte sur soi, de près ; on se promène ensuite partout
+function carteBouge(dx, dy) { const k = carteK(); carte.x -= dx / k; carte.y -= dy / k; carteCadre(); }
+function carteZoom(f, px, py) { // autour du point visé
+  const k0 = carteK(), X = carte.x + (px - innerWidth / 2) / k0, Y = carte.y + (py - innerHeight / 2) / k0; carte.z = clamp(carte.z * f, 1, 8);
+  const k = carteK(); carte.x = X - (px - innerWidth / 2) / k; carte.y = Y - (py - innerHeight / 2) / k; carteCadre();
 }
 function bigMap(tg) {
-  const W = innerWidth, H = innerHeight, k = Math.min(W, H) * 0.9 / Math.max(GW, GH), ox = (W - GW * k) / 2, oy = (H - GH * k) / 2;
+  carteCadre(); const W = innerWidth, H = innerHeight, k = carteK(), ox = W / 2 - carte.x * k, oy = H / 2 - carte.y * k, vu = p => p.x * k + ox > -10 && p.x * k + ox < W + 10 && p.y * k + oy > -10 && p.y * k + oy < H + 10;
   ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, W, H);
   ctx.drawImage(mapC, ox, oy, GW * k, GH * k);
   ctx.save(); ctx.beginPath(); ctx.rect(ox, oy, GW * k, GH * k); ctx.clip();
-  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(31,111,184,0.75)'; ctx.beginPath();
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(31,111,184,0.55)'; ctx.beginPath();
   for (const l of M.busLines) for (const [[ax, ay], [bx, by]] of l.segs) { ctx.moveTo(ox + ax * k, oy + ay * k); ctx.lineTo(ox + bx * k, oy + by * k); }
   ctx.stroke(); ctx.restore();
-  for (const p of stops) drawBlip(p, ox + p.x * k, oy + p.y * k, 12);
-  ctx.font = `bold ${Math.max(9, 10 * k * 1.3)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const [n, l] of streetLabels) {
-    ctx.save(); ctx.translate(ox + l.x * k, oy + l.y * k); ctx.rotate(l.a);
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3; ctx.strokeText(n, 0, 0); ctx.fillStyle = '#222'; ctx.fillText(n, 0, 0);
+  if (carte.z > 1.8) for (const p of stops) if (vu(p)) drawBlip(p, ox + p.x * k, oy + p.y * k, 12);
+  if (carte.z > 5.5) for (const p of places) if (vu(p)) drawBlip(p, ox + p.x * k, oy + p.y * k, 14); // de près : les commerces
+  ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.save(); ctx.beginPath(); ctx.rect(ox, oy, GW * k, GH * k); ctx.clip();
+  for (const [r, x, y] of nomsPlaces(k, ox, oy, W, H, r => r.w ||= ctx.measureText(r.n).width)) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(r.a);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3; ctx.strokeText(r.n, 0, 0); ctx.fillStyle = '#222'; ctx.fillText(r.n, 0, 0);
     ctx.restore();
   }
+  ctx.restore();
   if (tg && !hideTg()) { ctx.font = '22px system-ui'; ctx.fillText('⭐', ox + tg.tx * k, oy + tg.ty * k); }
+  if (typeof JOUEURS !== 'undefined') for (const j of JOUEURS.values()) pointJoueur(j, ox + j.gx * k, oy + j.gy * k, 7, true);
   ctx.fillStyle = '#ff3b30'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ox + player.x * k, oy + player.y * k, 6, 0, 7); ctx.fill(); ctx.stroke();
+  const pad = [...(navigator.getGamepads?.() || [])].some(Boolean), t = TOUCH ? 'Glisse pour te promener, pince pour zoomer' : pad ? 'L1 et R1 : zoom  ·  stick droit : bouger  ·  pavé : fermer' : 'Flèches ou glisser : se promener  ·  molette, + et − : zoom  ·  M : fermer';
+  ctx.font = '13px system-ui'; const w = ctx.measureText(t).width + 24; box(W / 2 - w / 2, 12, w, 28); ctx.fillStyle = '#fff'; ctx.fillText(t, W / 2, 27);
   ctx.textAlign = 'left'; ctx.textBaseline = 'top';
 }
 // ---------- trains en temps réel : départs de la gare de Vevey (transport.opendata.ch), sinon horaire type ----------

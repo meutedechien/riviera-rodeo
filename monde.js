@@ -6,6 +6,8 @@
 const M = window.MAP, GW = M.width, GH = M.height, PTS = M.pts;
 // réglages de la ville et zones du tableau de bord (ville.js, généré par outils/ville.py)
 const RV = (typeof VILLE !== 'undefined' && VILLE.reglages) || {}, zonesDe = t => (typeof VILLE !== 'undefined' ? VILLE.zones : []).filter(z => z.type === t);
+// hasard fixe pendant la création de la ville : tout le monde a les mêmes voitures aux mêmes places (multijoueur) ; multi.js remet le vrai hasard
+const random0 = Math.random; { let s = 20261223; Math.random = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[(Math.random() * a.length) | 0];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -87,6 +89,17 @@ const MARCHE = M.marche && (() => {
   M.trees.push(...trees); M.chantiers = [...(M.chantiers || []), ...works];
   return { p, path: path([p], true), at, U0, U1, V0, V1, u, v, engins };
 })();
+// limite de la commune (swisstopo, swissBOUNDARIES3D 2027, simplifiée à 1,5 m) : la carte déborde sur La Tour-de-Peilz, Corsier et Corseaux, mais les courses restent à Vevey
+const COMMUNE = [[1919,31],[2020,124],[1988,170],[1945,210],[1928,260],[1879,425],[1851,484],[1821,471],[1800,520],[1768,562],[1756,611],[1734,627],[1721,628],[1716,621],[1680,607],[1650,571],[1638,559],[1611,602],[1598,619],[1577,635],[1545,651],[1542,655],[1542,662],[1554,674],[1561,686],[1567,710],[1565,739],[1555,776],[1582,799],[1597,815],[1627,801],[1653,801],[1643,868],[1624,928],[1597,999],[1568,1059],[1567,1115],[1562,1116],[1541,1133],[1538,1138],[1538,1151],[1549,1157],[1548,1171],[1558,1211],[1568,1212],[1567,1217],[1596,1224],[1606,1229],[1659,1282],[1666,1292],[1676,1312],[1683,1347],[1685,1347],[1698,1399],[1719,1436],[1738,1462],[1755,1477],[1765,1497],[1766,1513],[1777,1540],[1777,1567],[1781,1603],[1788,1615],[1823,1601],[1867,1572],[1887,1565],[1966,1553],[1991,1552],[2105,1529],[2224,1606],[2308,1667],[2291,1680],[2321,1727],[2335,1733],[2329,1741],[2311,1753],[2283,1760],[2262,1774],[2203,1821],[2192,1843],[2232,1866],[2230,1878],[2239,1883],[2274,1892],[2318,1898],[2318,1905],[2309,1917],[2299,1947],[2293,1952],[2236,1968],[2234,1973],[2240,2005],[2240,2021],[2227,2036],[2190,2061],[2173,2065],[2146,2064],[2136,2050],[2092,2067],[2089,2060],[2051,2068],[2039,2064],[2031,2057],[2017,2052],[1985,2077],[1958,2092],[1920,2094],[1910,2097],[1887,2095],[1883,2097],[1877,2105],[1875,2129],[1869,2154],[1842,2193],[1793,2242],[1736,2289],[1712,2322],[1690,2335],[1661,2347],[1653,2347],[1633,2339],[1614,2336],[1539,2360],[1490,2391],[1475,2406],[-65,6034],[-915,5675],[-1282,5572],[-46,1226],[5,1196],[108,1171],[113,1167],[129,1166],[153,1152],[219,1092],[219,1082],[239,1079],[283,1052],[265,1095],[258,1118],[258,1141],[267,1165],[279,1175],[423,1248],[452,1243],[532,1173],[646,1099],[727,1093],[727,1091],[874,1085],[900,1089],[954,1055],[961,1053],[964,1031],[973,1034],[986,1012],[991,1014],[1014,981],[1038,998],[1109,907],[1110,896],[1108,890],[1139,834],[1156,813],[1229,767],[1226,762],[1260,743],[1264,755],[1326,733],[1340,727],[1348,720],[1356,730],[1364,733],[1392,673],[1405,654],[1422,645],[1437,633],[1473,620],[1505,624],[1528,612],[1543,599],[1555,578],[1585,535],[1570,525],[1579,509],[1679,392],[1749,283],[1827,217],[1831,220],[1834,216],[1843,198],[1848,167],[1857,153],[1857,112],[1863,96],[1866,94],[1877,70],[1894,62],[1919,31]], dansVevey = (x, y) => inPoly(x, y, COMMUNE);
+// déchèterie (avenue Reller), relevée sur l'orthophoto SWISSIMAGE : pixels de la photo → mètres ; [x, y, longueur, largeur, angle en degrés, hauteur, couleur, contenu (benne ouverte)]
+const decP = (px, py) => [421.7 + px * 0.1363, 1293.3 + py * 0.1351], DECHETERIE = decP(228, 362);
+const BENNES = [[122, 296, 7, 2.6, -28, 1.9, '#a8322a', '#6d6a66'], [138, 319, 7, 2.6, -28, 2.4, '#d8402f'], [159, 341, 6, 2.6, -28, 2.4, '#7d858a'], [174, 361, 7, 2.6, -28, 1.9, '#d8402f', '#b98a55'], [207, 398, 7, 2.6, -28, 2.4, '#c8352b'], [223, 416, 7, 2.6, -28, 1.9, '#a8322a', '#8f8d88'], [243, 440, 6, 2.4, -28, 1.9, '#d8402f', '#4f7d3a'],
+  [222, 176, 6.5, 2.5, 47, 2.4, '#d8402f'], [245, 158, 6.5, 2.5, 47, 2.4, '#eceae4'], [207, 190, 6.5, 2.5, 47, 1.9, '#7a4a34', '#b98a55'], [340, 303, 8, 5, 40, 3, '#8fa3b3'], [386, 362, 6, 2.4, 40, 1.2, '#d9d2c2', '#c79a63'], [405, 342, 7, 2.6, 40, 2.4, '#8d949a'],
+  [376, 484, 7, 2.5, 42, 2.4, '#d8402f'], [361, 498, 7, 2.5, 42, 2.4, '#eceae4'], [346, 512, 7, 2.5, 42, 2.4, '#e08a3a'], [410, 476, 2.4, 2.4, 0, 3, '#e4e4e0'], [432, 451, 2.4, 2.4, 0, 3, '#e4e4e0']]
+  .map(([px, py, l, w, deg, h, col, dans]) => { const [x, y] = decP(px, py); return { x, y, l, w, a: deg * Math.PI / 180, h, col, dans }; });
+const BENNES_SOL = BENNES.map(b => { const c = Math.cos(b.a), s = Math.sin(b.a); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [b.x + u * b.l / 2 * c - v * b.w / 2 * s, b.y + u * b.l / 2 * s + v * b.w / 2 * c]); });
+// voie des taxis, place de la Gare : réservée, le trafic automatique n'y passe pas
+const VOIE_TAXI = [[761.5, 1716.9], [777, 1729]]; for (const r of M.roads) if (r.n === 'Place de la Gare' && r.p.some(i => Math.hypot(PTS[i][0] - 777, PTS[i][1] - 1729) < 1)) r.nc = 1;
 const buildPath = path(M.buildings.map(b => b.p), true);
 const trunks = new Path2D(); for (const [x, y] of M.trees) { trunks.moveTo(x + 0.5, y); trunks.arc(x, y, 0.5, 0, 7); }
 const carRoads = M.roads.filter(r => r.car);
@@ -114,7 +127,7 @@ const percees = [], tombes = []; // tombes : [x, y, angle] dans les cimetières,
   M.walls = (M.walls || []).filter(p => { const cx = p.reduce((a, q) => a + q[0], 0) / p.length, cy = p.reduce((a, q) => a + q[1], 0) / p.length;
     return !onR(cx, cy) && p.filter(q => onR(q[0], q[1])).length < p.length * 0.4; });
   const mt = mask(x => { for (const r of M.roads) if (r.tu || r.br) { x.lineWidth = r.w + 0.6; x.stroke(roadPath(r)); } }); // passages sous immeuble
-  const mB = mask(x => x.fill(buildPath)), mb = mask(x => { x.fill(buildPath); x.fill(path(M.chantiers || [], true)); }), mw = mask(x => x.fill(lakePath));
+  const mB = mask(x => x.fill(buildPath)), mb = mask(x => { x.fill(buildPath); x.fill(path([...(M.chantiers || []), ...BENNES_SOL], true)); }), mw = mask(x => x.fill(lakePath));
   // murets et troncs : jamais en travers d'une rue, d'un chemin ou d'un pont (parapets et culées du cadastre barraient les ponts de la Veveyse)
   const mm = mask(x => { x.fill(trunks); x.fill(path(M.walls, true)); }), mf = mask(x => { x.lineCap = 'butt'; for (const r of M.roads) { x.lineWidth = Math.max(r.w, 2.5) + 1; x.stroke(roadPath(r)); } });
   for (let i = 0; i < mb.length; i++) if (mm[i] && !mf[i]) mb[i] = 1;
@@ -194,7 +207,7 @@ for (const r of ugs) ruban(couvre, r.p.map(xy), r.w + 1);
 for (const l of M.railBridges || []) ruban(couvre, l, 8);
 for (const b of railPonts) couvre.addPath(b.path);
 const GROUND = {
-  areas: ['place', 'parking', 'green', 'vine', 'cem', 'wood', 'pitch', 'beach', 'stairs'].map(k => [AREA[k], path(M.areas.filter(a => a.k === k && !a.line).map(a => a.p), true)]),
+  areas: ['place', 'parking', 'green', 'vine', 'cem', 'wood', 'pitch', 'beach', 'stairs'].map(k => [AREA[k], path(M.areas.filter(a => a.k === k && !a.line).map(a => a.p), true)]).concat([['#8f8d88', path([[[190, 180], [250, 120], [345, 215], [440, 420], [385, 520], [335, 560], [270, 520], [95, 300], [75, 285]].map(p => decP(...p))], true)]]), // + le sol de la déchèterie
   shore: path([M.lake.slice(0, -2)], false),
   foot: groups(foot, r => (r.k === 'steps' ? '#a99c82' : '#dccfb2') + '|' + r.w),
   curb: groups(carRoads.filter(r => !r.ug), r => '#d2cbbb|' + (r.w + 3)).sort((a, b) => b[1] - a[1]),
@@ -253,6 +266,36 @@ function paintSkatepark(g) {
   g.save(); g.translate(bx, by); g.rotate(-0.25); g.beginPath(); g.roundRect(-3, -3.6, 6, 7.2, 2.6); g.restore(); g.fillStyle = gr; g.fill(); g.strokeStyle = '#e8e6e0'; g.lineWidth = 0.3; g.stroke(); // bowl et son coping
   g.strokeStyle = '#3a3a3c'; g.lineWidth = 0.12; g.beginPath(); g.moveTo(...skP(372, 402)); g.lineTo(...skP(386, 418)); g.stroke(); // rail
 }
+// fresque de la cour du collège Jean Kratzer (Serge Lowrider et les élèves, 2023), redessinée en simple ; placée d'après l'orthophoto swisstopo
+// repère : pixels de la photo de drone (900 × 507), bord bleu de 15,10 à 872,500
+const FRESQUE = (() => { const N = '#12276e', J = '#ffdc00', B = '#fff', R = '#ee4a35', S = '#0b1a4c', F = [], c = (col, l) => l.forEach(([x, y, r]) => F.push([col, `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`])), p = (col, d, w) => F.push([col, d, w]);
+  p(B, 'M44 38H215V92L200 70 188 108 172 88 152 130 138 102 118 128 108 120 100 160 84 150 72 186 44 165Z', 9); p(J, 'M44 38H215V92L200 70 188 108 172 88 152 130 138 102 118 128 108 120 100 160 84 150 72 186 44 165Z'); // soleil et montagnes
+  p(N, 'M44 187H208V325H44Z'); c(N, [[208, 256, 50]]); p(R, 'M208 205A46 46 0 0 0 208 297Z'); c(B, [[180, 232, 20], [180, 214, 13], [145, 240, 17], [145, 220, 11], [118, 252, 15], [96, 268, 13], [80, 237, 6], [110, 290, 9]]); // fumée
+  p(N, 'M47 330H268V362H47Z'); p('#2fa8ea', 'M52 335H122V357H52Z'); p(J, 'M187 268H206L218 335H240V362H130V348H190ZM255 332H298V362H255Z'); p(N, 'M172 262H196L206 274V286H182ZM263 340H290V357H263Z'); p(B, 'M192 318H245V345H192Z'); // cheminée, cabine
+  p(B, 'M47 364H365V400H500L445 421H47Z'); p(N, [78, 98, 118, 232, 252, 272, 300, 318, 336].map(x => `M${x} 377h13v18h-13Z`).join('')); p(N, 'M47 401H365', 3); p(N, 'M145 402A40 28 0 0 1 225 402M165 402L172 384M185 402V376M205 402L198 384', 3); // coque, roue à aubes
+  p(J, 'M47 421H445L402 464H47Z'); p(N, 'M44 471V450' + 'q15 20 30 0'.repeat(12) + 'V471Z');
+  c(R, [[260, 79, 29]]); p(N, 'M231 79H289M260 50V108M240 58Q262 79 240 100M280 58Q258 79 280 100', 2); // ballon
+  p(N, 'M355 62Q360 110 318 140L322 163 285 150 304 138Q308 85 355 62Z'); p(J, 'M442 66Q430 105 384 103L376 128 361 99 387 97Q398 65 442 66Z'); p(R, 'M354 160Q350 200 318 200L305 223 287 197 310 192Q320 160 354 160Z'); p(N, 'M322 176L336 190M334 166L346 180', 4); c(B, [[347, 78, 4], [432, 74, 4]]); // poissons
+  p(N, 'M690 175Q760 190 780 250L846 255V471H745Q640 420 625 262Z'); p(S, 'M700 300q30 20 20 50t25 45M740 270q35 25 25 60t35 60M790 280q35 25 25 60M680 330q25 25 20 50t40 50M770 400q30 15 25 45', 7); // sillage
+  p(J, 'M570 38H846V185Q800 190 815 150 835 120 800 100 760 90 735 62 700 75 665 60 675 110 650 120 610 100 640 75 590 60 570 38Z'); p(N, 'M550 38H600Q620 60 650 58 670 62 655 85 630 100 630 120 600 90 590 65 555 60 550 38ZM760 75Q800 55 832 75 838 110 810 135 770 145 760 115ZM690 38H760Q740 60 720 48Z');
+  const W = 'M362 292L474 334 410 206 522 240 456 136', E = 'M352 318L374 268M398 232L422 182M440 146L472 124'; p(N, W, 58); p(N, E, 34); p(J, W, 46); p(J, E, 24); p(N, W, 24); p(N, E, 8); // initiales
+  p(J, 'M515 345L590 318 708 471H590Z'); p(N, 'M560 405l22-8 8 14-22 8ZM628 395l20-8 8 14-20 8ZM600 440l22-8M650 430l18-7', 3); p(R, 'M513 330L588 300 594 322 578 328 562 348 548 332 530 352 517 346Z'); c(N, [[582, 367, 20]]); // tour
+  p(N, 'M500 292L576 266 594 300 508 332Z'); p('#2fa8ea', 'M512 300L570 281 574 290 516 310Z'); p(R, 'M484 252Q500 220 528 226L545 262 500 280Z'); p(J, 'M508 262l12-5 4 14-12 5ZM527 256l10-4 4 14-10 4Z'); p(R, 'M450 196L470 190 476 210 456 216Z'); p(B, 'M457 203L469 203M463 197L463 209', 4);
+  p(N, 'M418 352Q425 385 445 392 440 425 470 440L445 471H555Q545 440 500 445 530 420 530 385 550 355 582 372L575 388Q548 375 542 400 530 440 490 432 462 400 432 355Z'); c(R, [[402, 345, 11]]); // monstre du lac et son ballon
+  p(R, 'M560 130Q575 112 610 122 660 150 690 215 705 240 700 270L655 290Q615 265 585 215 552 165 560 130Z'); p('#7a2418', 'M578 142Q605 128 632 156L655 188 612 212Q575 168 578 142ZM620 224L664 200 684 236 648 264Z'); c(J, [[600, 168, 11]]); p(S, 'M575 238L612 155 668 135', 4); // barque
+  return F.map(([col, d, w]) => [col, new Path2D(d), w]); })();
+function paintFresque(g) {
+  const cadre = (x, y, w, h) => g.strokeRect(x, y, w, h), arc = (x, y, r, a, b) => { g.beginPath(); g.arc(x, y, r, a, b); g.stroke(); }, H = Math.PI / 2;
+  g.save(); g.transform(26.5 / 857, 12.85 / 857, -7.5 / 490, 15.05 / 490, 1126.35, 2092); g.translate(-15, -10); // coins relevés sur l'orthophoto
+  g.fillStyle = '#0d50c8'; g.fillRect(15, 10, 857, 490); g.fillStyle = '#12276e'; g.beginPath();
+  for (let x = 44; x < 850; x += 25) for (const y of [38, 471]) { g.moveTo(x + 23, y); g.arc(x + 11, y, 12, 0, 7); } for (let y = 50; y < 470; y += 25) for (const x of [44, 846]) { g.moveTo(x + 12, y); g.arc(x, y, 12, 0, 7); } g.fill(); // festons
+  g.fillStyle = '#1d9fe4'; g.fillRect(44, 38, 802, 433); g.save(); g.beginPath(); g.rect(44, 38, 802, 433); g.clip(); g.lineJoin = 'miter'; g.lineCap = 'butt';
+  for (const [col, d, w] of FRESQUE) { if (w) { g.strokeStyle = col; g.lineWidth = w; g.stroke(d); } else { g.fillStyle = col; g.fill(d); } } g.restore();
+  g.strokeStyle = '#fff'; g.lineWidth = 2.6; cadre(44, 38, 802, 433); g.beginPath(); g.moveTo(445, 38); g.lineTo(445, 471); g.stroke(); arc(445, 255, 55, 0, 7); // lignes de basket
+  cadre(44, 187, 164, 138); cadre(682, 187, 164, 138); arc(208, 256, 50, -H, H); arc(682, 256, 50, H, 3 * H); arc(58, 255, 203, -1.18, 1.18); arc(832, 255, 203, Math.PI - 1.18, Math.PI + 1.18);
+  for (const [x, d] of [[44, 1], [846, -1]]) { g.fillStyle = '#e8e8ea'; g.fillRect(x - d * 28 - 4, 225, 8, 60); g.strokeStyle = '#ff7a2f'; g.lineWidth = 3.5; arc(x - d * 10, 255, 9, 0, 7); } // paniers
+  g.restore();
+}
 function paintTerrains(g) {
   for (const t of terrains) {
     const { L, W, s } = t, l = L / 2, w = W / 2, dur = /asphalt|concrete/.test(t.f), rect = (x, y, a, b) => g.strokeRect(x, y, a, b), seg = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }, arc = (x, y, r, a, b) => { g.beginPath(); g.arc(x, y, r, a, b); g.stroke(); };
@@ -265,6 +308,7 @@ function paintTerrains(g) {
     g.fillStyle = /tennis/.test(s) ? '#b8693f' : /beachvolley/.test(s) ? '#e3d09c' : /boules/.test(s) ? '#c9b891' : /skate/.test(s) ? '#a9a8a4' : /chess/.test(s) ? '#d9d2c2'
       : dur ? '#7f8b91' : /basket|handball|multi/.test(s) ? (/grass/.test(t.f) ? '#5f9b4b' : '#4f7f8f') : '#5a9a48'; g.fill(t.path);
     if (/skate/.test(s)) { paintSkatepark(g); continue; }
+    if (/basket/.test(s) && Math.hypot(t.x - 1136, t.y - 2106) < 12) { paintFresque(g); continue; }
     g.save(); g.translate(t.x, t.y); g.rotate(t.an); g.strokeStyle = g.fillStyle = '#f4f2ea'; g.lineWidth = 0.18; g.lineCap = 'butt'; g.lineJoin = 'miter';
     if (/soccer/.test(s)) { for (let i = 0; i < 10 && !dur; i += 2) { g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(-l + i * L / 10, -w, L / 10, W); } g.fillStyle = '#f4f2ea'; const m = Math.min(1.5, W * 0.04); foot(l - m - 1, w - m); }
     else if (/tennis/.test(s)) { const k = Math.min(1, (L - 1) / 23.77, (W - 1) / 10.97), a = 11.885 * k, b = 5.485 * k, c = 4.115 * k, e = 6.4 * k; g.lineWidth = 0.12;
@@ -525,8 +569,8 @@ const dansZone = (x, y, p) => { let c = false; for (let i = 0, j = p.length - 1;
 const boiteZone = p => [Math.min(...p.map(q => q[0])), Math.min(...p.map(q => q[1])), Math.max(...p.map(q => q[0])), Math.max(...p.map(q => q[1]))];
 function tablesDe(z) { // tables en quinconce tous les 3,3 m dans la zone, sur le sol praticable hors chaussée (8 au plus)
   const [x0, y0, x1, y1] = boiteZone(z.pts), t = [];
-  for (let y = y0 + 1.6, r = 0; y < y1; y += 3.3, r++) for (let x = x0 + 1.6 + (r % 2) * 1.6; x < x1; x += 3.3) if (dansZone(x, y, z.pts) && walkable(x, y) && !(cell(x, y) & ROAD)) t.push([x, y]);
-  return t.slice(0, 8);
+  for (let y = y0 + 1.6, r = 0; y < y1; y += 3.3, r++) for (let x = x0 + 1.6 + (r % 2) * 1.6; x < x1; x += 3.3) if (dansZone(x, y, z.pts) && walkable(x, y) && !(cell(x, y) & ROAD) && !(M.stops || []).some(s => Math.hypot(s.x - x, s.y - y) < 4.5)) t.push([x, y]); // pas dans un abribus
+  t.sort((a, b) => a[0] - b[0]); return t.length > 8 ? t.filter((_, i) => i * 8 % t.length < 8) : t; // trop de place : réparties sur toute la zone
 }
 // ---------- terrasses de café : zones « terrasse » du tableau de bord, sinon tables relevées à la main (Bachibouzouk, Bout du Monde), obstacles ----------
 const TERRASSES = zonesDe('terrasse').length ? zonesDe('terrasse').flatMap(z => tablesDe(z).map(([x, y]) => ({ lieu: /bachi/i.test(z.nom) ? 'bachi' : 'monde', x, y }))) : [['bachi', [[443, 1938.3], [446.2, 1939.2], [445.6, 1935.6], [449, 1936.6], [448.4, 1933], [451.8, 1933.8]]],
